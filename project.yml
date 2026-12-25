@@ -23,7 +23,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arsen.zvuktv
         PRODUCT_NAME: ZvukTV
-        MARKETING_VERSION: "1.1"
+        MARKETING_VERSION: "2.0"
         CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_FILE: ZvukTV/Info.plist
         GENERATE_INFOPLIST_FILE: NO
