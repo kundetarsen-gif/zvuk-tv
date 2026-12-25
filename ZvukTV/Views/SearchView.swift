@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var player: AudioPlayer
+    var focusTrigger: UUID = UUID()
+    var bottomPadding: CGFloat = 60
     let onSelectCollection: (Item) -> Void
 
     @State private var query: String = ""
@@ -10,6 +12,7 @@ struct SearchView: View {
     @State private var isLoading: Bool = false
     @State private var hasSearched: Bool = false
     @State private var errorMessage: String?
+    @FocusState private var isSearchFieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -35,16 +38,27 @@ struct SearchView: View {
                     subtitle: "Попробуйте другой запрос"
                 )
             } else if !hasSearched {
-                EmptyStateView(
-                    systemImage: "music.note.tv",
-                    title: "Что послушаем?",
-                    subtitle: "Введите название трека, исполнителя, альбома, аудиокниги или подкаста"
-                )
+                VStack(spacing: 18) {
+                    Text("Что послушаем?")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .multilineTextAlignment(.center)
+                    Text("Введите название трека, альбома, плейлиста, книги или подкаста")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 780)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, bottomPadding)
             } else {
                 resultsList
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: focusTrigger) { _, _ in
+            isSearchFieldFocused = true
+        }
     }
 
     private var nonEmptyGroups: [SearchGroup] {
@@ -53,9 +67,10 @@ struct SearchView: View {
 
     private var searchBar: some View {
         HStack(spacing: 20) {
-            TextField("Что послушаем?", text: $query)
+            TextField("Найти трек, подкаст, книгу...", text: $query)
                 .font(.system(size: 26, weight: .regular))
                 .tint(AppTheme.accent)
+                .focused($isSearchFieldFocused)
                 .onSubmit {
                     performSearch()
                 }
@@ -65,7 +80,7 @@ struct SearchView: View {
                 performSearch()
             } label: {
                 Text("Найти")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 23, weight: .semibold))
                     .padding(.horizontal, 36)
                     .padding(.vertical, 14)
             }
@@ -73,21 +88,23 @@ struct SearchView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 60)
-        .padding(.top, 8)
+        .padding(.horizontal, 48)
+        .padding(.top, 12)
     }
 
     private var resultsList: some View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 36) {
                 ForEach(nonEmptyGroups) { group in
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 24) {
                             Text(group.name)
                                 .font(.system(size: 30, weight: .bold))
                                 .foregroundStyle(AppTheme.textPrimary)
 
-                            if !group.playableItems.isEmpty {
+                            Spacer(minLength: 0)
+
+                            if group.playableItems.count > 1 {
                                 Button {
                                     let playable = group.playableItems
                                     if let first = playable.first {
@@ -96,24 +113,22 @@ struct SearchView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         Image(systemName: "play.fill")
-                                            .font(.system(size: 18, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                         Text("Играть всё")
                                             .font(.system(size: 20, weight: .semibold))
                                     }
-                                    .padding(.horizontal, 22)
-                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 26)
+                                    .padding(.vertical, 11)
                                 }
-                                .buttonStyle(TVPillButtonStyle(cornerRadius: 18))
+                                .buttonStyle(TVPillButtonStyle())
                             }
-
-                            Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 60)
+                        .padding(.horizontal, 48)
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 36) {
+                            LazyHStack(spacing: 32) {
                                 ForEach(group.items) { item in
-                                    MediaCardView(item: item) {
+                                    MediaCardView(item: item, cardSize: 300) {
                                         if item.playable {
                                             player.play(items: group.playableItems, startingAt: item)
                                         } else {
@@ -122,14 +137,14 @@ struct SearchView: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, 60)
+                            .padding(.horizontal, 48)
                             .padding(.vertical, 24)
                         }
                     }
                 }
             }
             .padding(.top, 8)
-            .padding(.bottom, 48)
+            .padding(.bottom, bottomPadding)
         }
     }
 

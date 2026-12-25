@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MyPlaylistsView: View {
+    var bottomPadding: CGFloat = 60
     let onSelectCollection: (Item) -> Void
 
     @State private var playlists: [Item] = []
@@ -9,7 +10,7 @@ struct MyPlaylistsView: View {
     @State private var errorMessage: String?
 
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 36, alignment: .top),
+        repeating: GridItem(.flexible(), spacing: 32, alignment: .top),
         count: 4
     )
 
@@ -19,7 +20,7 @@ struct MyPlaylistsView: View {
                 VStack(spacing: 20) {
                     ProgressView()
                         .scaleEffect(1.4)
-                    Text("Загрузка плейлистов…")
+                    Text("Загрузка коллекции…")
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
@@ -29,39 +30,69 @@ struct MyPlaylistsView: View {
                     Task { await loadPlaylists(showLoader: true) }
                 }
             } else if hasLoaded && playlists.isEmpty {
-                EmptyStateView(
-                    systemImage: "music.note.list",
-                    title: "Плейлистов пока нет"
-                )
+                VStack(alignment: .leading, spacing: 28) {
+                    headerView
+                    EmptyStateView(
+                        systemImage: "books.vertical",
+                        title: "Плейлистов пока нет"
+                    )
+                }
+                .padding(.horizontal, 48)
+                .padding(.top, 12)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        Text("Мои плейлисты")
-                            .font(.system(size: 32, weight: .bold))
+                    VStack(alignment: .leading, spacing: 28) {
+                        headerView
+
+                        Text("Плейлисты")
+                            .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(AppTheme.textPrimary)
 
-                        LazyVGrid(columns: columns, spacing: 44) {
+                        LazyVGrid(columns: columns, spacing: 40) {
                             ForEach(playlists) { item in
-                                MediaCardView(item: item) {
+                                MediaCardView(
+                                    item: item,
+                                    cardSize: 280,
+                                    fallbackSubtitle: "Плейлист"
+                                ) {
                                     onSelectCollection(item)
                                 }
                             }
                         }
-                        .padding(.vertical, 16)
+                        .padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 60)
+                    .padding(.horizontal, 48)
                     .padding(.top, 12)
-                    .padding(.bottom, 48)
+                    .padding(.bottom, bottomPadding)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             await loadPlaylists(showLoader: !hasLoaded)
         }
         .onAppear {
             if hasLoaded {
                 Task { await loadPlaylists(showLoader: false) }
+            }
+        }
+    }
+
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Коллекция")
+                .font(.system(size: 44, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+
+            HStack {
+                Text("Вся коллекция")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 26)
+                    .padding(.vertical, 11)
+                    .background(Color.white)
+                    .clipShape(Capsule())
+                Spacer(minLength: 0)
             }
         }
     }

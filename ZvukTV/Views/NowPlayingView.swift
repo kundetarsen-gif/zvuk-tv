@@ -1,32 +1,73 @@
 import SwiftUI
 
+enum NowPlayingTab: String, CaseIterable, Identifiable {
+    case track
+    case lyrics
+    case queue
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .track:
+            return "О ТРЕКЕ"
+        case .lyrics:
+            return "СЛОВА"
+        case .queue:
+            return "ОЧЕРЕДЬ"
+        }
+    }
+}
+
 struct NowPlayingView: View {
     @EnvironmentObject private var player: AudioPlayer
     @Environment(\.dismiss) private var dismiss
 
+    @State private var selectedTab: NowPlayingTab
+    @State private var lyricsLines: [LyricLine] = []
+    @State private var lyricsLoadedTrackID: String?
+    @State private var lyricsState: LyricsLoadState = .idle
+
+    private enum LyricsLoadState: Equatable {
+        case idle
+        case loading
+        case loaded
+        case unavailable
+        case empty
+        case failed
+    }
+
     private enum ControlFocus: Hashable {
         case scrubber
         case playPause
+        case shuffle
     }
 
     @FocusState private var focusedControl: ControlFocus?
 
+    private let segmentCount = 48
+
+    init(initialTab: NowPlayingTab = .track) {
+        _selectedTab = State(initialValue: initialTab)
+    }
+
     var body: some View {
         ZStack {
-            AppTheme.background
-                .ignoresSafeArea()
+            blurredBackground
 
             if let item = player.currentItem {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 56) {
-                        heroSection(item: item)
+                VStack(spacing: 0) {
+                    headerBar
+                        .padding(.horizontal, 64)
+                        .padding(.top, 36)
 
-                        if !player.isRadio && !player.queue.isEmpty {
-                            queueSection
-                        }
-                    }
-                    .padding(.horizontal, 80)
-                    .padding(.vertical, 64)
+                    centerContent(item: item)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 64)
+
+                    bottomControls
+                        .padding(.horizontal, 64)
+                        .padding(.bottom, 32)
                 }
             } else {
                 VStack(spacing: 28) {
@@ -55,81 +96,410 @@ struct NowPlayingView: View {
         .onExitCommand {
             dismiss()
         }
+        .task(id: lyricsTaskID) {
+            await loadLyricsIfNeeded()
+        }
     }
 
-    private func heroSection(item: Item) -> some View {
-        HStack(alignment: .center, spacing: 64) {
-            CoverImageView(item: item, size: 420, cornerRadius: 24)
-                .shadow(color: Color.black.opacity(0.55), radius: 32, x: 0, y: 18)
+    private var lyricsTaskID: String {
+        "\(selectedTab.rawValue)|\(player.currentItem?.kind.rawValue ?? "")|\(player.currentItem?.id ?? "")"
+    }
 
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 16) {
-                    QualityBadge(quality: player.currentQuality)
+    private var blurredBackground: some View {
+        ZStack {
+            Color.black
 
-                    if player.isBuffering {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                                .scaleEffect(0.9)
-                            Text("Буферизация…")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(AppTheme.textSecondary)
-                        }
-                    } else if !player.miniPlayerStatusText.isEmpty && !player.isRadio {
-                        Text(player.miniPlayerStatusText)
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(AppTheme.textSecondary)
+            if let artwork = player.currentArtwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 60)
+                    .opacity(0.55)
+            } else if let item = player.currentItem {
+                GeneratedCoverView(
+                    seed: item.kind == .radio ? item.id : "\(item.id)|\(item.title)",
+                    title: "",
+                    size: 900,
+                    cornerRadius: 0,
+                    customColorHex: item.kind == .radio ? item.color : nil,
+                    showBrandMark: false
+                )
+                .blur(radius: 60)
+                .opacity(0.55)
+            }
+
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.35),
+                    Color.black.opacity(0.55),
+                    Color.black.opacity(0.88)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .ignoresSafeArea()
+    }
+
+    private var headerBar: some View {
+        ZStack {
+            HStack(spacing: 12) {
+                ForEach(NowPlayingTab.allCases) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        Text(tab.title)
+                            .font(.system(size: 19, weight: .bold))
+                            .tracking(0.8)
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 11)
                     }
+                    .buttonStyle(TabCapsuleButtonStyle(isSelected: selectedTab == tab))
+                }
+            }
+
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 24, weight: .semibold))
+                }
+                .buttonStyle(TVIconButtonStyle(size: 56))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func centerContent(item: Item) -> some View {
+        switch selectedTab {
+        case .track:
+            trackInfoTab(item: item)
+        case .lyrics:
+            lyricsTab
+        case .queue:
+            queueTab
+        }
+    }
+
+    private func trackInfoTab(item: Item) -> some View {
+        VStack(spacing: 22) {
+            Spacer(minLength: 8)
+
+            CoverImageView(item: item, size: 460, cornerRadius: 12)
+                .shadow(color: Color.black.opacity(0.6), radius: 36, x: 0, y: 18)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title)
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(2)
+
+                if !item.subtitle.isEmpty {
+                    Text(item.subtitle)
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                } else if player.isRadio {
+                    Text("Радиостанция")
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(item.title)
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                        .lineLimit(2)
-
-                    if !item.subtitle.isEmpty {
-                        Text(item.subtitle)
-                            .font(.system(size: 22, weight: .regular))
+                if player.isBuffering {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Буферизация…")
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(AppTheme.textSecondary)
-                            .lineLimit(1)
                     }
+                    .padding(.top, 4)
                 }
 
                 if let errorMessage = player.errorMessage {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 20))
+                            .font(.system(size: 18))
                         Text(errorMessage)
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: 18, weight: .medium))
                             .lineLimit(2)
                     }
                     .foregroundStyle(Color(hex: 0xFFB4AB))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(AppTheme.badgeLive.opacity(0.22))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(AppTheme.badgeLive.opacity(0.24))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.top, 6)
                 }
+            }
+            .frame(width: 460, alignment: .leading)
 
-                if player.isRadio {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(AppTheme.badgeLive)
-                            .frame(width: 14, height: 14)
-                        Text("ПРЯМОЙ ЭФИР")
-                            .font(.system(size: 22, weight: .bold))
-                            .tracking(1.0)
-                            .foregroundStyle(AppTheme.textPrimary)
-                    }
-                    .padding(.vertical, 16)
+            Spacer(minLength: 8)
+        }
+    }
+
+    private var activeLyricLineID: Int? {
+        var matchedID: Int?
+        let current = player.currentTime + 0.15
+        for line in lyricsLines where !line.isSpacer {
+            if let time = line.time {
+                if time <= current {
+                    matchedID = line.id
                 } else {
-                    progressBar
+                    break
                 }
+            }
+        }
+        return matchedID
+    }
 
-                transportControls
-                    .padding(.top, 8)
+    private var lyricsTab: some View {
+        Group {
+            switch lyricsState {
+            case .idle, .loading:
+                VStack(spacing: 20) {
+                    ProgressView()
+                        .scaleEffect(1.3)
+                    Text("Загрузка текста…")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            case .unavailable:
+                Text("Текст недоступен")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            case .empty:
+                Text("Текста нет")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            case .failed:
+                VStack(spacing: 24) {
+                    Text("Не удалось загрузить текст")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                    Button {
+                        lyricsLoadedTrackID = nil
+                        Task { await loadLyricsIfNeeded(force: true) }
+                    } label: {
+                        Text("Повторить")
+                            .font(.system(size: 22, weight: .semibold))
+                            .padding(.horizontal, 32)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(TVPillButtonStyle(isPrimary: true))
+                }
+            case .loaded:
+                let activeID = activeLyricLineID
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 20) {
+                            Spacer(minLength: 40)
+                            ForEach(lyricsLines) { line in
+                                if line.isSpacer {
+                                    Color.clear
+                                        .frame(height: 18)
+                                        .id(line.id)
+                                } else {
+                                    let isActive = activeID == line.id
+                                    Text(line.text)
+                                        .font(.system(size: isActive ? 34 : 30, weight: isActive ? .bold : .medium))
+                                        .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.45))
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: 1120)
+                                        .scaleEffect(isActive ? 1.03 : 1.0)
+                                        .animation(.easeInOut(duration: 0.25), value: isActive)
+                                        .id(line.id)
+                                }
+                            }
+                            Spacer(minLength: 40)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    }
+                    .onChange(of: activeID) { _, newID in
+                        guard let newID else {
+                            return
+                        }
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            proxy.scrollTo(newID, anchor: .center)
+                        }
+                    }
+                    .onAppear {
+                        if let activeID {
+                            proxy.scrollTo(activeID, anchor: .center)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 16)
+    }
+
+    private var queueTab: some View {
+        Group {
+            if player.isRadio {
+                Text("Очередь недоступна для радио")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            } else if player.queue.isEmpty {
+                Text("Очередь пуста")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center, spacing: 18) {
+                        Text("Далее")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(Color.white)
+
+                        if let index = player.currentIndex {
+                            Text("\(index + 1) из \(player.queue.count)")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(AppTheme.textSecondary)
+                                .monospacedDigit()
+                        }
+
+                        if player.isShuffled {
+                            HStack(spacing: 6) {
+                                Image(systemName: "shuffle")
+                                    .font(.system(size: 15, weight: .bold))
+                                Text("Рулетка")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundStyle(AppTheme.accent)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(AppTheme.accent.opacity(0.16))
+                            .clipShape(Capsule())
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: 1120)
+
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            LazyVStack(spacing: 8) {
+                                ForEach(Array(player.queue.enumerated()), id: \.offset) { queueIndex, queueItem in
+                                    let isCurrent = queueIndex == player.currentIndex
+                                    TrackRowView(
+                                        indexNumber: queueIndex + 1,
+                                        item: queueItem,
+                                        isCurrent: isCurrent,
+                                        isPlaying: isCurrent && player.isPlaying,
+                                        showGreenDotForCurrent: true
+                                    ) {
+                                        player.playItemAtQueueIndex(queueIndex)
+                                    }
+                                    .id(queueIndex)
+                                }
+                            }
+                            .padding(.vertical, 8)
+                        }
+                        .frame(maxWidth: 1120)
+                        .onAppear {
+                            if let currentIndex = player.currentIndex {
+                                proxy.scrollTo(currentIndex, anchor: .center)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 16)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var bottomControls: some View {
+        VStack(spacing: 16) {
+            if player.isRadio {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(AppTheme.badgeLive)
+                        .frame(width: 12, height: 12)
+                    Text("ПРЯМОЙ ЭФИР")
+                        .font(.system(size: 20, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(Color.white)
+                }
+                .frame(height: 44)
+            } else {
+                segmentedProgressBar
             }
 
-            Spacer(minLength: 0)
+            ZStack {
+                HStack(spacing: 28) {
+                    Button {
+                        player.cycleRepeatMode()
+                    } label: {
+                        Image(systemName: player.repeatMode.systemImage)
+                            .font(.system(size: 28, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 64, isActive: player.repeatMode.isActive))
+                    .disabled(!player.canRepeat)
+
+                    Button {
+                        player.previous()
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 32, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 68))
+                    .disabled(!player.canGoPrevious)
+
+                    Button {
+                        player.togglePlayPause()
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 38, weight: .bold))
+                            .offset(x: player.isPlaying ? 0 : 2.5)
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 96, isPrimary: true))
+                    .focused($focusedControl, equals: .playPause)
+
+                    Button {
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 32, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 68))
+                    .disabled(!player.canGoNext)
+
+                    Button {
+                        player.toggleShuffle()
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 28, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 64, isActive: player.isShuffled))
+                    .disabled(!player.canShuffle)
+                    .focused($focusedControl, equals: .shuffle)
+                }
+
+                HStack {
+                    Spacer(minLength: 0)
+                    QualityBitrateView(
+                        quality: player.currentQuality,
+                        bitrateKbps: player.bitrateKbps
+                    )
+                }
+            }
+
+            VStack(spacing: 6) {
+                Text(focusedControl == .shuffle ? "Рулетка (перемешать очередь)" : " ")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(AppTheme.accent)
+                    .frame(height: 22)
+
+                Text("▶⏸ — плей/пауза · ◀▶ — ±15 с · Menu — назад")
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(AppTheme.textSecondary.opacity(0.85))
+            }
         }
     }
 
@@ -140,39 +510,38 @@ struct NowPlayingView: View {
         return min(1, max(0, player.currentTime / player.duration))
     }
 
-    private var progressBar: some View {
+    private var filledSegmentCount: Int {
+        Int((progressFraction * Double(segmentCount)).rounded(.down))
+    }
+
+    private var segmentedProgressBar: some View {
         Button {
             player.togglePlayPause()
         } label: {
-            VStack(spacing: 12) {
-                GeometryReader { geometry in
-                    let width = geometry.size.width
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.2))
-                            .frame(height: 10)
-                        Capsule()
-                            .fill(AppTheme.accent)
-                            .frame(width: max(0, width * progressFraction), height: 10)
+            VStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    ForEach(0..<segmentCount, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(index < filledSegmentCount ? Color.white : Color.white.opacity(0.25))
+                            .frame(width: 6, height: 10)
                     }
                 }
-                .frame(height: 10)
 
                 HStack {
                     Text(formatDuration(player.currentTime))
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(AppTheme.textSecondary)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
                         .monospacedDigit()
-                    Spacer()
-                    Text(formatDuration(player.duration))
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(AppTheme.textSecondary)
+                    Spacer(minLength: 0)
+                    Text(formatRemainingDuration(current: player.currentTime, total: player.duration))
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
                         .monospacedDigit()
                 }
+                .frame(width: CGFloat(segmentCount) * 6 + CGFloat(segmentCount - 1) * 4)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(Color.white.opacity(0.04))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
         }
         .buttonStyle(TVScrubberButtonStyle())
         .focused($focusedControl, equals: .scrubber)
@@ -188,106 +557,81 @@ struct NowPlayingView: View {
         }
     }
 
-    private var transportControls: some View {
-        HStack(spacing: 18) {
-            Button {
-                player.seek(by: -15)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "gobackward.15")
-                        .font(.system(size: 24, weight: .semibold))
-                    Text("15 с")
-                        .font(.system(size: 18, weight: .semibold))
-                }
-                .padding(.horizontal, 20)
-                .frame(height: 76)
-            }
-            .buttonStyle(TVPillButtonStyle(cornerRadius: 16))
-            .disabled(player.isRadio)
+    private func loadLyricsIfNeeded(force: Bool = false) async {
+        guard selectedTab == .lyrics else {
+            return
+        }
+        guard let item = player.currentItem, item.kind == .track else {
+            lyricsLines = []
+            lyricsLoadedTrackID = nil
+            lyricsState = .unavailable
+            return
+        }
+        if !force && lyricsLoadedTrackID == item.id && (lyricsState == .loaded || lyricsState == .empty) {
+            return
+        }
 
-            Button {
-                player.previous()
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .frame(width: 76, height: 76)
-            }
-            .buttonStyle(TVPillButtonStyle(cornerRadius: 16))
-            .disabled(!player.canGoPrevious)
+        lyricsState = .loading
+        lyricsLines = []
+        lyricsLoadedTrackID = item.id
+        let targetID = item.id
 
-            Button {
-                player.togglePlayPause()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .frame(width: 104, height: 84)
+        do {
+            let result = try await APIClient.shared.fetchLyrics(id: targetID)
+            guard !Task.isCancelled, player.currentItem?.id == targetID else {
+                return
             }
-            .buttonStyle(TVPillButtonStyle(isPrimary: true, cornerRadius: 20))
-            .focused($focusedControl, equals: .playPause)
-
-            Button {
-                player.next()
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .frame(width: 76, height: 76)
+            guard let rawLyrics = result?.lyrics,
+                  !rawLyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                lyricsLines = []
+                lyricsState = .empty
+                return
             }
-            .buttonStyle(TVPillButtonStyle(cornerRadius: 16))
-            .disabled(!player.canGoNext)
-
-            Button {
-                player.seek(by: 15)
-            } label: {
-                HStack(spacing: 6) {
-                    Text("15 с")
-                        .font(.system(size: 18, weight: .semibold))
-                    Image(systemName: "goforward.15")
-                        .font(.system(size: 24, weight: .semibold))
-                }
-                .padding(.horizontal, 20)
-                .frame(height: 76)
+            let parsed = parseLyrics(rawLyrics)
+            if parsed.isEmpty {
+                lyricsLines = []
+                lyricsState = .empty
+            } else {
+                lyricsLines = parsed
+                lyricsState = .loaded
             }
-            .buttonStyle(TVPillButtonStyle(cornerRadius: 16))
-            .disabled(player.isRadio)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard player.currentItem?.id == targetID else {
+                return
+            }
+            lyricsState = .failed
         }
     }
+}
 
-    private var queueSliceRange: Range<Int> {
-        let current = player.currentIndex ?? 0
-        let start = min(max(0, current), player.queue.count)
-        let end = min(player.queue.count, start + 11)
-        return start..<end
+private struct TabCapsuleButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        TabCapsuleButtonStyleBody(configuration: configuration, isSelected: isSelected)
     }
+}
 
-    private var queueSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
-                Text("Далее")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
+private struct TabCapsuleButtonStyleBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+    @Environment(\.isFocused) private var isFocused
 
-                if let index = player.currentIndex {
-                    Text("\(index + 1) из \(player.queue.count)")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(AppTheme.textSecondary)
-                }
-            }
-
-            LazyVStack(spacing: 10) {
-                ForEach(Array(queueSliceRange), id: \.self) { queueIndex in
-                    let queueItem = player.queue[queueIndex]
-                    let isCurrent = queueIndex == player.currentIndex
-                    TrackRowView(
-                        indexNumber: queueIndex + 1,
-                        item: queueItem,
-                        isCurrent: isCurrent,
-                        isPlaying: isCurrent && player.isPlaying
-                    ) {
-                        player.playItemAtQueueIndex(queueIndex)
-                    }
-                }
-            }
-        }
+    var body: some View {
+        configuration.label
+            .foregroundStyle(isSelected || isFocused ? Color.black : Color.white.opacity(0.78))
+            .background(
+                Capsule()
+                    .fill(isSelected ? Color.white : (isFocused ? Color.white.opacity(0.9) : Color.white.opacity(0.12)))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 2.5)
+            )
+            .scaleEffect(isFocused ? 1.06 : 1.0)
+            .animation(.easeInOut(duration: 0.14), value: isFocused)
     }
 }
 
@@ -303,12 +647,15 @@ private struct TVScrubberButtonStyleBody: View {
 
     var body: some View {
         configuration.label
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isFocused ? AppTheme.accent : Color.clear, lineWidth: 2)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)
             )
-            .scaleEffect(isFocused ? 1.02 : 1.0)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isFocused ? Color.white.opacity(0.6) : Color.clear, lineWidth: 2)
+            )
+            .scaleEffect(isFocused ? 1.05 : 1.0)
             .animation(.easeInOut(duration: 0.14), value: isFocused)
     }
 }

@@ -77,6 +77,8 @@ struct Item: Codable, Hashable, Identifiable {
     let subtitle: String
     let image: String
     let playable: Bool
+    let color: String?
+    let label: String?
 
     enum CodingKeys: String, CodingKey {
         case kind
@@ -85,6 +87,8 @@ struct Item: Codable, Hashable, Identifiable {
         case subtitle
         case image
         case playable
+        case color
+        case label
     }
 
     init(
@@ -93,7 +97,9 @@ struct Item: Codable, Hashable, Identifiable {
         title: String,
         subtitle: String = "",
         image: String = "",
-        playable: Bool = false
+        playable: Bool = false,
+        color: String? = nil,
+        label: String? = nil
     ) {
         self.kind = kind
         self.id = id
@@ -101,6 +107,8 @@ struct Item: Codable, Hashable, Identifiable {
         self.subtitle = subtitle
         self.image = image
         self.playable = playable
+        self.color = color
+        self.label = label
     }
 
     init(from decoder: Decoder) throws {
@@ -111,6 +119,8 @@ struct Item: Codable, Hashable, Identifiable {
         self.subtitle = (try? container.decode(String.self, forKey: .subtitle)) ?? ""
         self.image = (try? container.decode(String.self, forKey: .image)) ?? ""
         self.playable = (try? container.decode(Bool.self, forKey: .playable)) ?? false
+        self.color = try? container.decodeIfPresent(String.self, forKey: .color)
+        self.label = try? container.decodeIfPresent(String.self, forKey: .label)
     }
 
     var artworkURL: URL? {
@@ -118,14 +128,21 @@ struct Item: Codable, Hashable, Identifiable {
             return nil
         }
         let trimmed = image.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return nil
-        }
-        guard trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") else {
+        guard !trimmed.isEmpty, trimmed.hasPrefix("https://") else {
             return nil
         }
         let resolved = trimmed.replacingOccurrences(of: "{size}", with: "600")
         return URL(string: resolved)
+    }
+
+    var radioDisplayLabel: String {
+        if let label {
+            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return title
     }
 
     var placeholderLetter: String {
@@ -160,6 +177,219 @@ struct APIErrorResponse: Codable {
     let error: String
 }
 
+struct VideosResponse: Codable {
+    let title: String
+    let cards: [VideoStreamCard]
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case cards
+    }
+
+    init(title: String = "Атмосферные видеопотоки", cards: [VideoStreamCard] = []) {
+        self.title = title
+        self.cards = cards
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = (try? container.decode(String.self, forKey: .title)) ?? "Атмосферные видеопотоки"
+        self.cards = (try? container.decode([VideoStreamCard].self, forKey: .cards)) ?? []
+    }
+}
+
+struct VideoStreamCard: Codable, Hashable, Identifiable {
+    let id: String
+    let title: String
+    let description: String
+    let titleImage: String
+    let bgColor: String
+    let videoUrl: String
+    let audioUrl: String
+    let playlistId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case description
+        case titleImage
+        case bgColor
+        case videoUrl
+        case audioUrl
+        case playlistId
+    }
+
+    init(
+        id: String,
+        title: String,
+        description: String = "",
+        titleImage: String = "",
+        bgColor: String = "",
+        videoUrl: String = "",
+        audioUrl: String = "",
+        playlistId: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.titleImage = titleImage
+        self.bgColor = bgColor
+        self.videoUrl = videoUrl
+        self.audioUrl = audioUrl
+        self.playlistId = playlistId
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let stringID = try? container.decode(String.self, forKey: .id) {
+            self.id = stringID
+        } else if let intID = try? container.decode(Int.self, forKey: .id) {
+            self.id = String(intID)
+        } else {
+            self.id = UUID().uuidString
+        }
+        self.title = (try? container.decode(String.self, forKey: .title)) ?? ""
+        self.description = (try? container.decode(String.self, forKey: .description)) ?? ""
+        self.titleImage = (try? container.decode(String.self, forKey: .titleImage)) ?? ""
+        self.bgColor = (try? container.decode(String.self, forKey: .bgColor)) ?? ""
+        self.videoUrl = (try? container.decode(String.self, forKey: .videoUrl)) ?? ""
+        self.audioUrl = (try? container.decode(String.self, forKey: .audioUrl)) ?? ""
+        if let strPlaylistID = try? container.decodeIfPresent(String.self, forKey: .playlistId) {
+            self.playlistId = strPlaylistID
+        } else if let intPlaylistID = try? container.decodeIfPresent(Int.self, forKey: .playlistId) {
+            self.playlistId = String(intPlaylistID)
+        } else {
+            self.playlistId = nil
+        }
+    }
+
+    var imageURL: URL? {
+        let trimmed = titleImage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.hasPrefix("https://") else {
+            return nil
+        }
+        return URL(string: trimmed)
+    }
+
+    var videoMediaURL: URL? {
+        let trimmed = videoUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://") else {
+            return nil
+        }
+        return URL(string: trimmed)
+    }
+
+    var audioMediaURL: URL? {
+        let trimmed = audioUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://") else {
+            return nil
+        }
+        return URL(string: trimmed)
+    }
+}
+
+struct LyricsResponse: Codable {
+    let result: LyricsResult?
+}
+
+struct LyricsResult: Codable {
+    let lyrics: String?
+    let type: String?
+    let translation: String?
+}
+
+struct LyricLine: Identifiable, Hashable {
+    let id: Int
+    let time: TimeInterval?
+    let text: String
+    let isSpacer: Bool
+}
+
+func parseLyrics(_ raw: String) -> [LyricLine] {
+    let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+    let rawLines = normalized.components(separatedBy: "\n")
+    var result: [LyricLine] = []
+    var nextID = 0
+
+    for rawLine in rawLines {
+        var working = rawLine.trimmingCharacters(in: .whitespaces)
+        var parsedTime: TimeInterval?
+
+        while working.hasPrefix("["), let closeBracket = working.firstIndex(of: "]") {
+            let tagContent = String(working[working.index(after: working.startIndex)..<closeBracket])
+            if let time = parseLyricTimestamp(tagContent) {
+                if parsedTime == nil {
+                    parsedTime = time
+                }
+                let afterBracket = working.index(after: closeBracket)
+                working = String(working[afterBracket...]).trimmingCharacters(in: .whitespaces)
+            } else {
+                break
+            }
+        }
+
+        if working.isEmpty {
+            if let last = result.last, !last.isSpacer {
+                result.append(LyricLine(id: nextID, time: nil, text: "", isSpacer: true))
+                nextID += 1
+            }
+        } else {
+            result.append(LyricLine(id: nextID, time: parsedTime, text: working, isSpacer: false))
+            nextID += 1
+        }
+    }
+
+    while result.last?.isSpacer == true {
+        result.removeLast()
+    }
+
+    return result
+}
+
+private func parseLyricTimestamp(_ tag: String) -> TimeInterval? {
+    let parts = tag.split(separator: ":")
+    guard parts.count == 2,
+          let minutes = Double(parts[0]),
+          let seconds = Double(parts[1]),
+          minutes >= 0,
+          seconds >= 0,
+          minutes.isFinite,
+          seconds.isFinite else {
+        return nil
+    }
+    return minutes * 60.0 + seconds
+}
+
+enum RepeatMode: String, Equatable {
+    case off
+    case all
+    case one
+
+    var next: RepeatMode {
+        switch self {
+        case .off:
+            return .all
+        case .all:
+            return .one
+        case .one:
+            return .off
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .one:
+            return "repeat.1"
+        case .off, .all:
+            return "repeat"
+        }
+    }
+
+    var isActive: Bool {
+        self != .off
+    }
+}
+
 enum StreamQuality: String, Equatable {
     case flac
     case high
@@ -179,11 +409,11 @@ enum StreamQuality: String, Equatable {
     var badgeTitle: String {
         switch self {
         case .flac:
-            return "FLAC"
+            return "HiFi"
         case .high:
-            return "MP3 320"
+            return "320"
         case .live:
-            return "ПРЯМОЙ ЭФИР"
+            return "LIVE"
         }
     }
 }
@@ -195,6 +425,15 @@ enum PlaybackStatus: Equatable {
     case paused
     case ended
     case error(String)
+}
+
+func stableFNV1aHash(_ text: String) -> UInt64 {
+    var hash: UInt64 = 14695981039346656037
+    for byte in text.utf8 {
+        hash ^= UInt64(byte)
+        hash = hash &* 1099511628211
+    }
+    return hash
 }
 
 @MainActor
@@ -277,6 +516,15 @@ func formatDuration(_ seconds: TimeInterval) -> String {
         return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
     }
     return String(format: "%d:%02d", minutes, remainingSeconds)
+}
+
+func formatRemainingDuration(current: TimeInterval, total: TimeInterval) -> String {
+    guard total.isFinite, !total.isNaN, total > 0 else {
+        return "-0:00"
+    }
+    let safeCurrent = (current.isFinite && !current.isNaN && current > 0) ? current : 0
+    let remaining = max(0, total - safeCurrent)
+    return "-\(formatDuration(remaining))"
 }
 
 func russianPlural(count: Int, one: String, few: String, many: String) -> String {

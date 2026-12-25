@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RadioView: View {
     @EnvironmentObject private var player: AudioPlayer
+    var bottomPadding: CGFloat = 60
     let onOpenNowPlaying: () -> Void
 
     @State private var stations: [Item] = []
@@ -10,7 +11,7 @@ struct RadioView: View {
     @State private var errorMessage: String?
 
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 36, alignment: .top),
+        repeating: GridItem(.flexible(), spacing: 32, alignment: .top),
         count: 4
     )
 
@@ -31,33 +32,37 @@ struct RadioView: View {
                 }
             } else if hasLoaded && stations.isEmpty {
                 EmptyStateView(
-                    systemImage: "dot.radiowaves.left.and.right",
+                    systemImage: "radio",
                     title: "Радиостанции недоступны"
                 )
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 28) {
                         Text("Радио")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.system(size: 44, weight: .bold))
                             .foregroundStyle(AppTheme.textPrimary)
 
-                        LazyVGrid(columns: columns, spacing: 44) {
+                        LazyVGrid(columns: columns, spacing: 40) {
                             ForEach(stations) { station in
-                                MediaCardView(item: station, showLiveBadge: true) {
+                                MediaCardView(
+                                    item: station,
+                                    cardSize: 280,
+                                    showLiveBadge: true
+                                ) {
                                     player.playRadio(station)
                                     onOpenNowPlaying()
                                 }
                             }
                         }
-                        .padding(.vertical, 16)
+                        .padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 60)
+                    .padding(.horizontal, 48)
                     .padding(.top, 12)
-                    .padding(.bottom, 48)
+                    .padding(.bottom, bottomPadding)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             await loadStations()
         }

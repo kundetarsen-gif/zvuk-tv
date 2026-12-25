@@ -15,6 +15,9 @@ final class AudioPlayer: ObservableObject {
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var currentArtwork: UIImage?
     @Published private(set) var errorMessage: String?
+    @Published private(set) var isShuffled: Bool = false
+    @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var bitrateKbps: Int?
 
     private let player = AVPlayer()
     private let cleanupBox = ObserverCleanupBox()
@@ -24,10 +27,12 @@ final class AudioPlayer: ObservableObject {
     private var playbackSessionID: Int = 0
     private var didFallbackToMP3: Bool = false
     private var consecutiveFailureCount: Int = 0
+    private var originalUpcoming: [Item] = []
 
     private var flacWatchdogTask: Task<Void, Never>?
     private var artworkTask: Task<Void, Never>?
     private var autoAdvanceTask: Task<Void, Never>?
+    private var bitrateTask: Task<Void, Never>?
 
     var isRadio: Bool {
         currentItem?.kind == .radio
@@ -41,11 +46,22 @@ final class AudioPlayer: ObservableObject {
         status == .buffering
     }
 
+    var canShuffle: Bool {
+        !isRadio && queue.count > 1 && currentIndex != nil
+    }
+
+    var canRepeat: Bool {
+        !isRadio && currentItem != nil
+    }
+
     var canGoNext: Bool {
         guard !isRadio, let index = currentIndex else {
             return false
         }
-        return index + 1 < queue.count
+        if index + 1 < queue.count {
+            return true
+        }
+        return repeatMode == .all && queue.count > 1
     }
 
     var canGoPrevious: Bool {
@@ -69,14 +85,21 @@ final class AudioPlayer: ObservableObject {
         case .buffering:
             return "Буферизация…"
         case .playing:
-            return "▶ Играет"
+            return "Играет"
         case .paused:
-            return "⏸ Пауза"
+            return "Пауза"
         case .ended:
             return "Очередь закончилась"
         case .error:
             return "Ошибка"
         }
+    }
+
+    var backgroundPlaybackEnabled: Bool {
+        if UserDefaults.standard.object(forKey: Config.backgroundPlaybackStorageKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: Config.backgroundPlaybackStorageKey)
     }
 
     private var preferFlac: Bool {
@@ -107,6 +130,10 @@ final class AudioPlayer: ObservableObject {
         queue = playableItems
         currentIndex = targetIndex
         consecutiveFailureCount = 0
+        isShuffled = false
+        originalUpcoming = []
+        repeatMode = .off
+        bitrateKbps = nil
         startCurrentItem(forceMP3Fallback: false)
     }
 
@@ -114,6 +141,10 @@ final class AudioPlayer: ObservableObject {
         queue = [station]
         currentIndex = 0
         consecutiveFailureCount = 0
+        isShuffled = false
+        originalUpcoming = []
+        repeatMode = .off
+        bitrateKbps = nil
         startCurrentItem(forceMP3Fallback: false)
     }
 
@@ -124,6 +155,57 @@ final class AudioPlayer: ObservableObject {
         currentIndex = index
         consecutiveFailureCount = 0
         startCurrentItem(forceMP3Fallback: false)
+    }
+
+    func toggleShuffle() {
+        guard canShuffle, let index = currentIndex else {
+            return
+        }
+
+        let prefix = Array(queue[...index])
+        let remaining = index + 1 < queue.count ? Array(queue[(index + 1)...]) : []
+
+        if !isShuffled {
+            originalUpcoming = remaining
+            var shuffled = remaining
+            if shuffled.count > 1 {
+                for i in stride(from: shuffled.count - 1, through: 1, by: -1) {
+                    let j = Int.random(in: 0...i)
+                    shuffled.swapAt(i, j)
+                }
+            }
+            queue = prefix + shuffled
+            isShuffled = true
+        } else {
+            var pool = remaining
+            var restored: [Item] = []
+            restored.reserveCapacity(remaining.count)
+
+            for original in originalUpcoming {
+                if let matchIndex = pool.firstIndex(where: { $0.id == original.id && $0.kind == original.kind }) {
+                    restored.append(pool.remove(at: matchIndex))
+                }
+            }
+            restored.append(contentsOf: pool)
+            queue = prefix + restored
+            originalUpcoming = []
+            isShuffled = false
+        }
+        updateRemoteCommandsState()
+    }
+
+    func cycleRepeatMode() {
+        guard canRepeat else {
+            return
+        }
+        repeatMode = repeatMode.next
+        updateRemoteCommandsState()
+    }
+
+    func handleScenePhaseChange(isActive: Bool) {
+        if !isActive && !backgroundPlaybackEnabled && (isPlaying || isBuffering) {
+            pause()
+        }
     }
 
     func togglePlayPause() {
@@ -169,6 +251,37 @@ final class AudioPlayer: ObservableObject {
         updateNowPlayingInfo()
     }
 
+    func stop() {
+        playbackSessionID += 1
+        flacWatchdogTask?.cancel()
+        artworkTask?.cancel()
+        autoAdvanceTask?.cancel()
+        bitrateTask?.cancel()
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        cleanupBox.clearItemNotifications()
+
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+
+        queue = []
+        currentIndex = nil
+        currentItem = nil
+        status = .idle
+        currentTime = 0
+        duration = 0
+        currentArtwork = nil
+        errorMessage = nil
+        bitrateKbps = nil
+        isShuffled = false
+        originalUpcoming = []
+        repeatMode = .off
+        consecutiveFailureCount = 0
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        updateRemoteCommandsState()
+    }
+
     func next() {
         guard !isRadio, let index = currentIndex else {
             return
@@ -176,6 +289,9 @@ final class AudioPlayer: ObservableObject {
         autoAdvanceTask?.cancel()
         if index + 1 < queue.count {
             currentIndex = index + 1
+            startCurrentItem(forceMP3Fallback: false)
+        } else if repeatMode == .all && !queue.isEmpty {
+            currentIndex = 0
             startCurrentItem(forceMP3Fallback: false)
         } else {
             flacWatchdogTask?.cancel()
@@ -219,6 +335,27 @@ final class AudioPlayer: ObservableObject {
         updateNowPlayingInfo()
     }
 
+    private func handleTrackDidEnd() {
+        guard !isRadio else {
+            return
+        }
+        switch repeatMode {
+        case .one:
+            seek(to: 0)
+            play()
+        case .all:
+            if let index = currentIndex, index + 1 < queue.count {
+                currentIndex = index + 1
+                startCurrentItem(forceMP3Fallback: false)
+            } else if !queue.isEmpty {
+                currentIndex = 0
+                startCurrentItem(forceMP3Fallback: false)
+            }
+        case .off:
+            next()
+        }
+    }
+
     private func startCurrentItem(forceMP3Fallback: Bool) {
         guard let index = currentIndex, queue.indices.contains(index) else {
             return
@@ -230,6 +367,7 @@ final class AudioPlayer: ObservableObject {
         flacWatchdogTask?.cancel()
         artworkTask?.cancel()
         autoAdvanceTask?.cancel()
+        bitrateTask?.cancel()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
         cleanupBox.clearItemNotifications()
@@ -238,6 +376,7 @@ final class AudioPlayer: ObservableObject {
         currentItem = item
         currentTime = 0
         duration = 0
+        bitrateKbps = nil
         errorMessage = nil
         status = .buffering
         didFallbackToMP3 = forceMP3Fallback
@@ -273,6 +412,9 @@ final class AudioPlayer: ObservableObject {
                     if !self.isRadio && rawDuration.isFinite && !rawDuration.isNaN && rawDuration > 0 {
                         self.duration = rawDuration
                     }
+                    if !self.isRadio {
+                        self.loadBitrate(from: observedItem.asset, sessionID: sessionID)
+                    }
                     self.updateNowPlayingInfo()
                 default:
                     break
@@ -289,9 +431,7 @@ final class AudioPlayer: ObservableObject {
                 guard let self, self.playbackSessionID == sessionID else {
                     return
                 }
-                if !self.isRadio {
-                    self.next()
-                }
+                self.handleTrackDidEnd()
             }
         }
 
@@ -320,6 +460,36 @@ final class AudioPlayer: ObservableObject {
         loadArtwork(for: item, sessionID: sessionID)
         updateNowPlayingInfo()
         updateRemoteCommandsState()
+    }
+
+    private func loadBitrate(from asset: AVAsset, sessionID: Int) {
+        bitrateTask?.cancel()
+        bitrateTask = Task { @MainActor [weak self] in
+            do {
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                guard !Task.isCancelled, let self, self.playbackSessionID == sessionID else {
+                    return
+                }
+                guard let audioTrack = tracks.first else {
+                    self.bitrateKbps = nil
+                    return
+                }
+                let rate = try await audioTrack.load(.estimatedDataRate)
+                guard !Task.isCancelled, self.playbackSessionID == sessionID else {
+                    return
+                }
+                if rate.isFinite && !rate.isNaN && rate > 0 {
+                    self.bitrateKbps = Int((Double(rate) / 1000.0).rounded())
+                } else {
+                    self.bitrateKbps = nil
+                }
+            } catch {
+                guard !Task.isCancelled, let self, self.playbackSessionID == sessionID else {
+                    return
+                }
+                self.bitrateKbps = nil
+            }
+        }
     }
 
     private func startFlacWatchdog(sessionID: Int) {

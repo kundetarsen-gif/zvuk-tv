@@ -70,6 +70,19 @@ final class APIClient: Sendable {
         return response.items
     }
 
+    func fetchVideos() async throws -> VideosResponse {
+        let url = makeURL(path: "/api/videos")
+        return try await request(url: url)
+    }
+
+    func fetchLyrics(id: String) async throws -> LyricsResult? {
+        let url = makeURL(path: "/api/lyrics", queryItems: [
+            URLQueryItem(name: "id", value: id)
+        ])
+        let response: LyricsResponse = try await request(url: url)
+        return response.result
+    }
+
     func checkServerAvailability() async -> Bool {
         let url = makeURL(path: "/api/radio")
         var urlRequest = URLRequest(url: url)

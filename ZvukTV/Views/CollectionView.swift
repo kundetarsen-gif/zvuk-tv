@@ -3,6 +3,7 @@ import SwiftUI
 struct CollectionView: View {
     @EnvironmentObject private var player: AudioPlayer
     let collection: Item
+    var bottomPadding: CGFloat = 60
 
     @State private var items: [Item] = []
     @State private var isLoading: Bool = false
@@ -25,6 +26,20 @@ struct CollectionView: View {
         default:
             return russianPlural(count: items.count, one: "трек", few: "трека", many: "треков")
         }
+    }
+
+    private var subtitleLine: String {
+        var parts: [String] = []
+        if !collection.kind.russianKindName.isEmpty {
+            parts.append(collection.kind.russianKindName)
+        }
+        if !collection.subtitle.isEmpty && collection.subtitle != collection.title {
+            parts.append(collection.subtitle)
+        }
+        if let countText {
+            parts.append(countText)
+        }
+        return parts.joined(separator: " · ")
     }
 
     var body: some View {
@@ -52,14 +67,15 @@ struct CollectionView: View {
                         title: "Список пуст"
                     )
                 } else {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 8) {
                         ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                             let isCurrent = player.currentItem?.id == item.id && player.currentItem?.kind == item.kind
                             TrackRowView(
                                 indexNumber: offset + 1,
                                 item: item,
                                 isCurrent: isCurrent,
-                                isPlaying: isCurrent && player.isPlaying
+                                isPlaying: isCurrent && player.isPlaying,
+                                showGreenDotForCurrent: true
                             ) {
                                 if item.playable {
                                     player.play(items: playableItems, startingAt: item)
@@ -67,14 +83,17 @@ struct CollectionView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 8)
+                    .padding(16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(AppTheme.surface)
+                    )
                 }
             }
-            .padding(.horizontal, 60)
-            .padding(.top, 44)
-            .padding(.bottom, 60)
+            .padding(.horizontal, 48)
+            .padding(.top, 24)
+            .padding(.bottom, bottomPadding)
         }
-        .background(AppTheme.background.ignoresSafeArea())
         .task(id: collection.id) {
             await loadCollection()
         }
@@ -82,32 +101,20 @@ struct CollectionView: View {
 
     private var headerView: some View {
         HStack(alignment: .center, spacing: 40) {
-            CoverImageView(item: collection, size: 240, cornerRadius: 20)
+            CoverImageView(item: collection, size: 240, cornerRadius: 16)
+                .shadow(color: Color.black.opacity(0.45), radius: 22, x: 0, y: 12)
 
             VStack(alignment: .leading, spacing: 14) {
-                if !collection.kind.russianKindName.isEmpty {
-                    Text(collection.kind.russianKindName.uppercased())
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundStyle(AppTheme.accent)
-                }
-
                 Text(collection.title)
-                    .font(.system(size: 36, weight: .bold))
+                    .font(.system(size: 44, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(2)
 
-                if !collection.subtitle.isEmpty {
-                    Text(collection.subtitle)
-                        .font(.system(size: 22, weight: .regular))
+                if !subtitleLine.isEmpty {
+                    Text(subtitleLine)
+                        .font(.system(size: 24, weight: .regular))
                         .foregroundStyle(AppTheme.textSecondary)
                         .lineLimit(2)
-                }
-
-                if let countText {
-                    Text(countText)
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(AppTheme.textSecondary)
                 }
 
                 if !playableItems.isEmpty {
@@ -116,22 +123,27 @@ struct CollectionView: View {
                             player.play(items: playableItems, startingAt: first)
                         }
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 20, weight: .bold))
-                            Text("Играть всё")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(.system(size: 22, weight: .bold))
+                            Text("Слушать")
+                                .font(.system(size: 24, weight: .semibold))
                         }
-                        .padding(.horizontal, 34)
-                        .padding(.vertical, 14)
+                        .padding(.horizontal, 42)
+                        .padding(.vertical, 16)
                     }
                     .buttonStyle(TVPillButtonStyle(isPrimary: true))
-                    .padding(.top, 8)
+                    .padding(.top, 10)
                 }
             }
 
             Spacer(minLength: 0)
         }
+        .padding(28)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AppTheme.surface)
+        )
     }
 
     private func loadCollection() async {
