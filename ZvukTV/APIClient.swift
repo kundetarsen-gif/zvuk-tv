@@ -1,0 +1,148 @@
+import Foundation
+
+enum APIError: LocalizedError {
+    case emptyQuery
+    case unsupportedCollection
+    case networkUnavailable
+    case serverError(String)
+    case invalidResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyQuery:
+            return "Введите запрос для поиска"
+        case .unsupportedCollection:
+            return "Неподдерживаемый тип коллекции"
+        case .networkUnavailable:
+            return "Нет связи с сервером. Проверьте, что macmini включён и в той же Wi-Fi"
+        case .serverError(let message):
+            return message
+        case .invalidResponse:
+            return "Сервер вернул некорректный ответ"
+        }
+    }
+}
+
+final class APIClient: Sendable {
+    static let shared = APIClient()
+
+    private let session: URLSession
+
+    private init() {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = Config.requestTimeout
+        configuration.timeoutIntervalForResource = Config.requestTimeout
+        self.session = URLSession(configuration: configuration)
+    }
+
+    func search(query: String) async throws -> [SearchGroup] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw APIError.emptyQuery
+        }
+        let url = makeURL(path: "/api/search", queryItems: [
+            URLQueryItem(name: "q", value: trimmed)
+        ])
+        let response: SearchResponse = try await request(url: url)
+        return response.groups
+    }
+
+    func myPlaylists() async throws -> [Item] {
+        let url = makeURL(path: "/api/my")
+        let response: ItemsResponse = try await request(url: url)
+        return response.items
+    }
+
+    func collection(kind: ItemKind, id: String) async throws -> [Item] {
+        guard let path = kind.collectionEndpointPath else {
+            throw APIError.unsupportedCollection
+        }
+        let url = makeURL(path: path, queryItems: [
+            URLQueryItem(name: "id", value: id)
+        ])
+        let response: ItemsResponse = try await request(url: url)
+        return response.items
+    }
+
+    func radioStations() async throws -> [Item] {
+        let url = makeURL(path: "/api/radio")
+        let response: ItemsResponse = try await request(url: url)
+        return response.items
+    }
+
+    func checkServerAvailability() async -> Bool {
+        let url = makeURL(path: "/api/radio")
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.timeoutInterval = Config.requestTimeout
+        do {
+            let (_, response) = try await session.data(for: urlRequest)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                return false
+            }
+            return httpResponse.statusCode == 200
+        } catch {
+            return false
+        }
+    }
+
+    func streamURL(id: String, quality: StreamQuality) -> URL {
+        let qualityValue = quality == .flac ? StreamQuality.flac.queryValue : StreamQuality.high.queryValue
+        return makeURL(path: "/stream", queryItems: [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "q", value: qualityValue)
+        ])
+    }
+
+    func radioURL(id: String) -> URL {
+        makeURL(path: "/radio", queryItems: [
+            URLQueryItem(name: "id", value: id)
+        ])
+    }
+
+    private func makeURL(path: String, queryItems: [URLQueryItem] = []) -> URL {
+        guard var components = URLComponents(url: Config.baseURL, resolvingAgainstBaseURL: false) else {
+            return Config.baseURL.appendingPathComponent(path)
+        }
+        components.path = path
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        return components.url ?? Config.baseURL.appendingPathComponent(path)
+    }
+
+    private func request<T: Decodable>(url: URL) async throws -> T {
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.timeoutInterval = Config.requestTimeout
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+        guard (200...299).contains(httpResponse.statusCode) else {
+            if let apiError = try? decoder.decode(APIErrorResponse.self, from: data),
+               !apiError.error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw APIError.serverError(apiError.error)
+            }
+            throw APIError.serverError("Ошибка сервера (код \(httpResponse.statusCode))")
+        }
+
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+}
