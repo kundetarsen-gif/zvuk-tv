@@ -1,0 +1,262 @@
+{
+ "search": {
+  "groups": [
+   {
+    "name": "Треки",
+    "items": [
+     {
+      "kind": "track",
+      "id": "54018270",
+      "title": "Звезда по имени Солнце",
+      "subtitle": "",
+      "image": "https://cdn-image.zvuk.com/pic?hash=3ee8c943-6ee5-4e22-a7ae-65e03300d4f9&id=6233916&size={size}&type=release",
+      "playable": true
+     },
+     {
+      "kind": "track",
+      "id": "54018366",
+      "title": "Кукушка",
+      "subtitle": "",
+      "image": "https://cdn-image.zvuk.com/pic?hash=18bee985-64b1-430a-9247-faf89bd53f3c&id=6233964&size={size}&type=release",
+      "playable": true
+     }
+    ]
+   },
+   {
+    "name": "Альбомы",
+    "items": [
+     {
+      "kind": "release",
+      "id": "6233916",
+      "title": "Звезда по имени Солнце",
+      "subtitle": "",
+      "image": "https://cdn-image.zvuk.com/pic?hash=3ee8c943-6ee5-4e22-a7ae-65e03300d4f9&id=6233916&size={size}&type=release",
+      "playable": false
+     },
+     {
+      "kind": "release",
+      "id": "52285187",
+      "title": "КИНО",
+      "subtitle": "",
+      "image": "https://cdn-image.zvuk.com/pic?hash=275209fd-f947-4f56-ba67-d262c7a4065d&id=52285187&size={size}&type=release",
+      "playable": false
+     }
+    ]
+   },
+   {
+    "name": "Плейлисты",
+    "items": [
+     {
+      "kind": "playlist",
+      "id": "5456069",
+      "title": "Лучшее: Кино",
+      "subtitle": "",
+      "image": "/static/avatar/playlist/2c0/21f/5456069.1673efb.png",
+      "playable": false
+     },
+     {
+      "kind": "playlist",
+      "id": "8404164",
+      "title": "РОК | Кино: The Best",
+      "subtitle": "",
+      "image": "",
+      "playable": false
+     }
+    ]
+   }
+  ]
+ },
+ "my": {
+  "items": [
+   {
+    "kind": "playlist",
+    "id": "16237482",
+    "title": "Русский поп",
+    "subtitle": "Русский поп",
+    "image": "",
+    "playable": false
+   },
+   {
+    "kind": "playlist",
+    "id": "16074990",
+    "title": "Gipsy",
+    "subtitle": "Gipsy",
+    "image": "",
+    "playable": false
+   },
+   {
+    "kind": "playlist",
+    "id": "16008631",
+    "title": "Piano",
+    "subtitle": "Piano",
+    "image": "",
+    "playable": false
+   }
+  ]
+ },
+ "radio": {
+  "items": [
+   {
+    "kind": "radio",
+    "id": "europa320",
+    "title": "Европа Плюс 320",
+    "subtitle": "MP3",
+    "image": "/logo?id=europa320",
+    "url": "https://europaplus.hostingradio.ru:8014/europaplus320.mp3?64644ec1",
+    "playable": true
+   },
+   {
+    "kind": "radio",
+    "id": "europa128",
+    "title": "Европа Плюс 128",
+    "subtitle": "MP3",
+    "image": "/logo?id=europa128",
+    "url": "http://ep128server.streamr.ru:8030/ep128",
+    "playable": true
+   },
+   {
+    "kind": "radio",
+    "id": "rusradio",
+    "title": "Русское Радио",
+    "subtitle": "MP3 128",
+    "image": "/logo?id=rusradio",
+    "url": "https://rusradio.hostingradio.ru/rusradio128.mp3",
+    "playable": true
+   }
+  ]
+ },
+ "playlist": {
+  "items": [
+   {
+    "kind": "track",
+    "id": "54018220",
+    "title": "Группа крови",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=c688a480-52b8-4338-a205-b127c507c02d&id=6233892&size={size}&type=release",
+    "playable": true
+   },
+   {
+    "kind": "track",
+    "id": "159976786",
+    "title": "Вопрос (2025)",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=bd2d6e72-8339-4e14-af02-cae2fa2f55b0&id=42232225&size={size}&type=release",
+    "playable": true
+   },
+   {
+    "kind": "track",
+    "id": "54018283",
+    "title": "Хочу перемен",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=e301ebea-3fd3-45cc-aa91-e07e2e680f70&id=6233917&size={size}&type=release",
+    "playable": true
+   }
+  ]
+ },
+ "release": {
+  "items": [
+   {
+    "kind": "track",
+    "id": "54018267",
+    "title": "Песня без слов",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=3ee8c943-6ee5-4e22-a7ae-65e03300d4f9&id=6233916&size={size}&type=release",
+    "playable": true
+   },
+   {
+    "kind": "track",
+    "id": "54018270",
+    "title": "Звезда по имени Солнце",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=3ee8c943-6ee5-4e22-a7ae-65e03300d4f9&id=6233916&size={size}&type=release",
+    "playable": true
+   },
+   {
+    "kind": "track",
+    "id": "54018272",
+    "title": "Невесёлая песня",
+    "subtitle": "",
+    "image": "https://cdn-image.zvuk.com/pic?hash=3ee8c943-6ee5-4e22-a7ae-65e03300d4f9&id=6233916&size={size}&type=release",
+    "playable": true
+   }
+  ]
+ },
+ "book": {
+  "items": [
+   {
+    "kind": "chapter",
+    "id": "139634714",
+    "title": "1_01. Часть 1. Детство. Глава 01",
+    "subtitle": "Пушкин",
+    "image": "",
+    "playable": true
+   },
+   {
+    "kind": "chapter",
+    "id": "139634715",
+    "title": "1_02. Часть 1. Детство. Глава 02",
+    "subtitle": "Пушкин",
+    "image": "",
+    "playable": true
+   }
+  ]
+ },
+ "podcast": {
+  "items": [
+   {
+    "kind": "episode",
+    "id": "144264936",
+    "title": "Факты 16-20",
+    "subtitle": "Александр Пушкин",
+    "image": "https://cdn-image.zvuk.com/pic?hash=8176d6da-c41a-4297-adf9-74aceea3a36f&id=38822793&size={size}&type=podcast",
+    "playable": true
+   },
+   {
+    "kind": "episode",
+    "id": "144264951",
+    "title": "Факты 11-15",
+    "subtitle": "Александр Пушкин",
+    "image": "https://cdn-image.zvuk.com/pic?hash=8176d6da-c41a-4297-adf9-74aceea3a36f&id=38822793&size={size}&type=podcast",
+    "playable": true
+   }
+  ]
+ },
+ "search_book_podcast": {
+  "Аудиокниги": [
+   {
+    "kind": "book",
+    "id": "35036265",
+    "title": "Пушкин",
+    "subtitle": "Юрий Тыньянов",
+    "image": "https://cdn-image.zvuk.com/pic?hash=9dbdc525-ed38-41a6-9d4f-70e8b830d1a1&id=35036265&size={size}&type=book",
+    "playable": false
+   },
+   {
+    "kind": "book",
+    "id": "10762206",
+    "title": "А.С. Пушкин. Стихи",
+    "subtitle": "Александр Пушкин",
+    "image": "https://cdn-image.zvuk.com/pic?hash=5a52fef9-5ae9-4172-b369-4fc98c2035a6&id=10762206&size={size}&type=book",
+    "playable": false
+   }
+  ],
+  "Подкасты": [
+   {
+    "kind": "podcast",
+    "id": "38822793",
+    "title": "Александр Пушкин",
+    "subtitle": "Библиотека Асеева",
+    "image": "https://cdn-image.zvuk.com/pic?hash=8176d6da-c41a-4297-adf9-74aceea3a36f&id=38822793&size={size}&type=podcast",
+    "playable": false
+   },
+   {
+    "kind": "podcast",
+    "id": "41878444",
+    "title": "Алло,Пушкин",
+    "subtitle": "Кирилл",
+    "image": "https://cdn-image.zvuk.com/pic?hash=fc670823-63ad-41df-8dfe-a78ab9036083&id=41878444&size={size}&type=podcast",
+    "playable": false
+   }
+  ]
+ }
+}
