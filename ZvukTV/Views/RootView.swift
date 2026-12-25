@@ -45,17 +45,16 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab = .home
-    @State private var navigationPath: [Item] = []
+    @State private var navigationPath: [CollectionDestination] = []
     @State private var showNowPlaying = false
     @State private var nowPlayingInitialTab: NowPlayingTab = .track
     @State private var searchFocusTrigger = UUID()
+    @State private var playlistsRevision = UUID()
 
-    private var contentBottomPadding: CGFloat {
-        player.currentItem != nil ? 280 : 60
-    }
+    private let contentBottomPadding: CGFloat = 48
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             backgroundView
 
             VStack(spacing: 0) {
@@ -63,34 +62,39 @@ struct RootView: View {
 
                 HStack(spacing: 0) {
                     sidebar
+                        .focusSection()
 
                     NavigationStack(path: $navigationPath) {
                         activeTabContent
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .background(Color.clear)
-                            .navigationDestination(for: Item.self) { item in
+                            .navigationDestination(for: CollectionDestination.self) { destination in
                                 CollectionView(
-                                    collection: item,
-                                    bottomPadding: contentBottomPadding
+                                    collection: destination.item,
+                                    editable: destination.editable,
+                                    bottomPadding: contentBottomPadding,
+                                    onPlaylistsChanged: {
+                                        playlistsRevision = UUID()
+                                    }
                                 )
                                 .background(backgroundView)
                             }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .focusSection()
                 }
-            }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if let currentItem = player.currentItem, !showNowPlaying {
-                MiniPlayerOverlay(
-                    item: currentItem,
-                    onOpenNowPlaying: { tab in
-                        nowPlayingInitialTab = tab
-                        showNowPlaying = true
-                    }
-                )
-                .padding(.trailing, 48)
-                .padding(.bottom, 48)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                if let currentItem = player.currentItem {
+                    MiniPlayerBar(
+                        item: currentItem,
+                        onOpenNowPlaying: { tab in
+                            nowPlayingInitialTab = tab
+                            showNowPlaying = true
+                        }
+                    )
+                    .focusSection()
+                }
             }
         }
         .animation(.easeInOut(duration: 0.2), value: player.currentItem?.id)
@@ -183,6 +187,30 @@ struct RootView: View {
                 .buttonStyle(TVSidebarItemStyle(isSelected: selectedTab == tab))
             }
 
+            if player.currentItem != nil {
+                Rectangle()
+                    .fill(Color.white.opacity(0.1))
+                    .frame(height: 1)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
+
+                Button {
+                    nowPlayingInitialTab = .track
+                    showNowPlaying = true
+                } label: {
+                    HStack(spacing: 18) {
+                        Image(systemName: "play.circle")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .frame(width: 28, alignment: .center)
+                        Text("Сейчас играет")
+                            .font(.system(size: 22, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(TVSidebarItemStyle(isSelected: false))
+            }
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
@@ -194,17 +222,30 @@ struct RootView: View {
     private var activeTabContent: some View {
         switch selectedTab {
         case .home:
-            VideoStreamsView(bottomPadding: contentBottomPadding)
+            VideoStreamsView(
+                bottomPadding: contentBottomPadding,
+                onSelectCollection: {
+                    navigationPath.append(CollectionDestination(item: $0, editable: false))
+                }
+            )
         case .search:
             SearchView(
                 focusTrigger: searchFocusTrigger,
                 bottomPadding: contentBottomPadding,
-                onSelectCollection: { navigationPath.append($0) }
+                onSelectCollection: {
+                    navigationPath.append(CollectionDestination(item: $0, editable: false))
+                }
             )
         case .collection:
             MyPlaylistsView(
                 bottomPadding: contentBottomPadding,
-                onSelectCollection: { navigationPath.append($0) }
+                refreshTrigger: playlistsRevision,
+                onSelectCollection: {
+                    navigationPath.append(CollectionDestination(item: $0, editable: true))
+                },
+                onPlaylistsChanged: {
+                    playlistsRevision = UUID()
+                }
             )
         case .radio:
             RadioView(
@@ -220,14 +261,12 @@ struct RootView: View {
     }
 }
 
-private struct MiniPlayerOverlay: View {
+private struct MiniPlayerBar: View {
     @EnvironmentObject private var player: AudioPlayer
     let item: Item
     let onOpenNowPlaying: (NowPlayingTab) -> Void
 
     private enum MiniFocus: Hashable {
-        case expand
-        case close
         case body
         case previous
         case playPause
@@ -235,13 +274,11 @@ private struct MiniPlayerOverlay: View {
         case shuffle
         case repeatMode
         case queue
+        case expand
+        case close
     }
 
     @FocusState private var focusedControl: MiniFocus?
-
-    private var isContainerHighlighted: Bool {
-        focusedControl != nil
-    }
 
     private var progressFraction: Double {
         guard player.duration > 0, player.currentTime.isFinite else {
@@ -251,219 +288,183 @@ private struct MiniPlayerOverlay: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            topRow
-            mainRow
-            progressRow
-            bottomRow
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 14)
-        .padding(.bottom, 18)
-        .frame(width: 820)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(AppTheme.miniPlayerBackground.opacity(0.96))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(
-                    isContainerHighlighted ? Color.white : Color.white.opacity(0.1),
-                    lineWidth: isContainerHighlighted ? 4 : 1
-                )
-        )
-        .scaleEffect(isContainerHighlighted ? 1.03 : 1.0)
-        .shadow(color: Color.black.opacity(0.6), radius: 32, x: 0, y: 16)
-        .animation(.easeInOut(duration: 0.15), value: isContainerHighlighted)
-    }
+        VStack(spacing: 0) {
+            progressTopStrip
 
-    private var topRow: some View {
-        HStack {
-            Button {
-                onOpenNowPlaying(.track)
-            } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 18, weight: .semibold))
-            }
-            .buttonStyle(TVIconButtonStyle(size: 40))
-            .focused($focusedControl, equals: .expand)
+            HStack(spacing: 24) {
+                Button {
+                    onOpenNowPlaying(.track)
+                } label: {
+                    HStack(spacing: 16) {
+                        CoverImageView(item: item, size: 72, cornerRadius: 10)
 
-            Spacer(minLength: 0)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundStyle(AppTheme.textPrimary)
+                                .lineLimit(1)
 
-            dragHandleDots
+                            if player.isRadio {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(AppTheme.badgeLive)
+                                        .frame(width: 8, height: 8)
+                                    Text("ПРЯМОЙ ЭФИР")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(Color.white.opacity(0.9))
+                                }
+                            } else {
+                                Text(item.subtitle.isEmpty ? player.miniPlayerStatusText : item.subtitle)
+                                    .font(.system(size: 18, weight: .regular))
+                                    .foregroundStyle(AppTheme.textSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
 
-            Spacer(minLength: 0)
-
-            Button {
-                player.stop()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 18, weight: .semibold))
-            }
-            .buttonStyle(TVIconButtonStyle(size: 40))
-            .focused($focusedControl, equals: .close)
-        }
-    }
-
-    private var dragHandleDots: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.white.opacity(0.32))
-                        .frame(width: 4, height: 4)
-                }
-            }
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Circle()
-                        .fill(Color.white.opacity(0.32))
-                        .frame(width: 4, height: 4)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var mainRow: some View {
-        HStack(spacing: 18) {
-            Button {
-                onOpenNowPlaying(.track)
-            } label: {
-                HStack(spacing: 16) {
-                    CoverImageView(item: item, size: 72, cornerRadius: 10)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(AppTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Text(item.subtitle.isEmpty ? player.miniPlayerStatusText : item.subtitle)
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(AppTheme.textSecondary)
-                            .lineLimit(1)
+                        Spacer(minLength: 8)
                     }
-
-                    Spacer(minLength: 8)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
                 }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 6)
+                .buttonStyle(TVPlainFocusButtonStyle(cornerRadius: 14))
+                .frame(maxWidth: 520, alignment: .leading)
+                .focused($focusedControl, equals: .body)
+
+                HStack(spacing: 10) {
+                    Button {
+                        player.previous()
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 24, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 52))
+                    .disabled(!player.canGoPrevious)
+                    .focused($focusedControl, equals: .previous)
+
+                    Button {
+                        player.togglePlayPause()
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 28, weight: .bold))
+                            .offset(x: player.isPlaying ? 0 : 1.5)
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 62, isPrimary: true))
+                    .focused($focusedControl, equals: .playPause)
+
+                    Button {
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 24, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 52))
+                    .disabled(!player.canGoNext)
+                    .focused($focusedControl, equals: .next)
+                }
+
+                Spacer(minLength: 12)
+
+                HStack(spacing: 10) {
+                    Button {
+                        player.toggleShuffle()
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 48, isActive: player.isShuffled))
+                    .disabled(!player.canShuffle)
+                    .focused($focusedControl, equals: .shuffle)
+
+                    Button {
+                        player.cycleRepeatMode()
+                    } label: {
+                        Image(systemName: player.repeatMode.systemImage)
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 48, isActive: player.repeatMode.isActive))
+                    .disabled(!player.canRepeat)
+                    .focused($focusedControl, equals: .repeatMode)
+
+                    Button {
+                        onOpenNowPlaying(.queue)
+                    } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 48))
+                    .disabled(player.isRadio)
+                    .focused($focusedControl, equals: .queue)
+                }
+
+                QualityBitrateView(
+                    quality: player.currentQuality,
+                    bitrateKbps: player.bitrateKbps
+                )
+                .padding(.leading, 4)
+
+                HStack(spacing: 8) {
+                    Button {
+                        onOpenNowPlaying(.track)
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 18, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 46))
+                    .focused($focusedControl, equals: .expand)
+
+                    Button {
+                        player.stop()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 18, weight: .semibold))
+                    }
+                    .buttonStyle(TVIconButtonStyle(size: 46))
+                    .focused($focusedControl, equals: .close)
+                }
             }
-            .buttonStyle(TVPlainFocusButtonStyle(cornerRadius: 14))
-            .focused($focusedControl, equals: .body)
-
-            HStack(spacing: 10) {
-                Button {
-                    player.previous()
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                }
-                .buttonStyle(TVIconButtonStyle(size: 56))
-                .disabled(!player.canGoPrevious)
-                .focused($focusedControl, equals: .previous)
-
-                Button {
-                    player.togglePlayPause()
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 30, weight: .bold))
-                        .offset(x: player.isPlaying ? 0 : 1.5)
-                }
-                .buttonStyle(TVIconButtonStyle(size: 62))
-                .focused($focusedControl, equals: .playPause)
-
-                Button {
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                }
-                .buttonStyle(TVIconButtonStyle(size: 56))
-                .disabled(!player.canGoNext)
-                .focused($focusedControl, equals: .next)
+            .padding(.horizontal, 40)
+            .padding(.vertical, 14)
+        }
+        .background(AppTheme.surface)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
+        }
+        .overlay(alignment: .topTrailing) {
+            if focusedControl == .shuffle {
+                Text("Рулетка (перемешать очередь)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(AppTheme.accent)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(AppTheme.surfaceCard)
+                    .clipShape(Capsule())
+                    .padding(.trailing, 40)
+                    .offset(y: -26)
             }
         }
     }
 
     @ViewBuilder
-    private var progressRow: some View {
+    private var progressTopStrip: some View {
         if player.isRadio {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(AppTheme.badgeLive)
-                    .frame(width: 9, height: 9)
-                Text("ПРЯМОЙ ЭФИР")
-                    .font(.system(size: 14, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.white.opacity(0.9))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
+            Color.clear
+                .frame(height: 4)
         } else {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.2))
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
                         .frame(height: 4)
-                    Capsule()
+                    Rectangle()
                         .fill(Color.white)
                         .frame(width: max(0, width * progressFraction), height: 4)
                 }
             }
             .frame(height: 4)
-            .padding(.horizontal, 6)
-        }
-    }
-
-    private var bottomRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                player.toggleShuffle()
-            } label: {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 21, weight: .semibold))
-            }
-            .buttonStyle(TVIconButtonStyle(size: 48, isActive: player.isShuffled))
-            .disabled(!player.canShuffle)
-            .focused($focusedControl, equals: .shuffle)
-
-            Button {
-                player.cycleRepeatMode()
-            } label: {
-                Image(systemName: player.repeatMode.systemImage)
-                    .font(.system(size: 21, weight: .semibold))
-            }
-            .buttonStyle(TVIconButtonStyle(size: 48, isActive: player.repeatMode.isActive))
-            .disabled(!player.canRepeat)
-            .focused($focusedControl, equals: .repeatMode)
-
-            Button {
-                onOpenNowPlaying(.queue)
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 21, weight: .semibold))
-            }
-            .buttonStyle(TVIconButtonStyle(size: 48))
-            .disabled(player.isRadio)
-            .focused($focusedControl, equals: .queue)
-
-            if focusedControl == .shuffle {
-                Text("Рулетка (перемешать очередь)")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(AppTheme.accent)
-                    .lineLimit(1)
-                    .padding(.leading, 6)
-            }
-
-            Spacer(minLength: 8)
-
-            QualityBitrateView(
-                quality: player.currentQuality,
-                bitrateKbps: player.bitrateKbps
-            )
         }
     }
 }

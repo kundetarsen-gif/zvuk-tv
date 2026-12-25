@@ -4,51 +4,38 @@ import SwiftUI
 import UIKit
 
 struct VideoStreamsView: View {
-    var bottomPadding: CGFloat = 60
+    @EnvironmentObject private var player: AudioPlayer
+    var bottomPadding: CGFloat = 48
+    var onSelectCollection: (Item) -> Void = { _ in }
 
     @State private var blockTitle: String = "Атмосферные видеопотоки"
     @State private var cards: [VideoStreamCard] = []
-    @State private var isLoading: Bool = false
-    @State private var hasLoaded: Bool = false
-    @State private var errorMessage: String?
+    @State private var isLoadingVideos: Bool = false
+    @State private var hasLoadedVideos: Bool = false
+    @State private var videosErrorMessage: String?
     @State private var selectedVideoIndex: VideoSelection?
+
+    @State private var homeSections: [HomeSection] = []
+    @State private var isLoadingHome: Bool = false
+    @State private var hasLoadedHome: Bool = false
+    @State private var homeErrorMessage: String?
 
     private struct VideoSelection: Identifiable {
         let index: Int
         var id: Int { index }
     }
 
+    private var nonEmptyHomeSections: [HomeSection] {
+        homeSections.filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            Group {
-                if isLoading && !hasLoaded {
-                    VStack(spacing: 20) {
-                        ProgressView()
-                            .scaleEffect(1.4)
-                        Text("Загрузка видеопотоков…")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(AppTheme.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let errorMessage, cards.isEmpty {
-                    ErrorStateView(message: errorMessage) {
-                        Task { await loadVideos() }
-                    }
-                } else if hasLoaded && cards.isEmpty {
-                    EmptyStateView(
-                        systemImage: "play.rectangle",
-                        title: "Видеопотоки недоступны"
-                    )
-                } else {
-                    contentScrollView(totalWidth: geometry.size.width)
-                }
-            }
+            contentScrollView(totalWidth: geometry.size.width)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
-            if !hasLoaded {
-                await loadVideos()
-            }
+            await loadAllIfNeeded()
         }
         .fullScreenCover(item: $selectedVideoIndex) { selection in
             VideoStreamPlayerView(cards: cards, initialIndex: selection.index)
@@ -62,14 +49,72 @@ struct VideoStreamsView: View {
         let gridWidth = max(600, totalWidth - outerHorizontalPadding * 2 - containerPadding * 2)
 
         return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .center) {
-                    Text(blockTitle)
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Spacer(minLength: 0)
-                }
+            VStack(spacing: 36) {
+                videosSection(
+                    containerPadding: containerPadding,
+                    gridWidth: gridWidth,
+                    spacing: spacing
+                )
 
+                homeShelvesSection(containerPadding: containerPadding)
+            }
+            .padding(.horizontal, outerHorizontalPadding)
+            .padding(.top, 12)
+            .padding(.bottom, bottomPadding)
+        }
+    }
+
+    @ViewBuilder
+    private func videosSection(
+        containerPadding: CGFloat,
+        gridWidth: CGFloat,
+        spacing: CGFloat
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(alignment: .center) {
+                Text(blockTitle)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Spacer(minLength: 0)
+            }
+
+            if isLoadingVideos && !hasLoadedVideos {
+                HStack(spacing: 16) {
+                    ProgressView()
+                        .scaleEffect(1.2)
+                    Text("Загрузка видеопотоков…")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 220)
+            } else if let videosErrorMessage, cards.isEmpty {
+                VStack(spacing: 20) {
+                    Text(videosErrorMessage)
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        Task { await loadVideos() }
+                    } label: {
+                        Text("Повторить")
+                            .font(.system(size: 21, weight: .semibold))
+                            .padding(.horizontal, 32)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(TVPillButtonStyle(isPrimary: true))
+                }
+                .frame(maxWidth: .infinity, minHeight: 220)
+            } else if hasLoadedVideos && cards.isEmpty {
+                HStack(spacing: 14) {
+                    Image(systemName: "play.rectangle")
+                        .font(.system(size: 28))
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Text("Видеопотоки недоступны")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
                 VStack(spacing: spacing) {
                     ForEach(bentoChunks, id: \.startIndex) { chunk in
                         if chunk.cards.count == 5 {
@@ -88,14 +133,113 @@ struct VideoStreamsView: View {
                     }
                 }
             }
+        }
+        .padding(containerPadding)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AppTheme.surface)
+        )
+    }
+
+    @ViewBuilder
+    private func homeShelvesSection(containerPadding: CGFloat) -> some View {
+        if isLoadingHome && !hasLoadedHome {
+            HStack(spacing: 16) {
+                ProgressView()
+                    .scaleEffect(1.2)
+                Text("Загрузка подборок…")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 160)
             .padding(containerPadding)
             .background(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(AppTheme.surface)
             )
-            .padding(.horizontal, outerHorizontalPadding)
-            .padding(.top, 12)
-            .padding(.bottom, bottomPadding)
+        } else if homeErrorMessage != nil && nonEmptyHomeSections.isEmpty {
+            VStack(spacing: 20) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 36))
+                    .foregroundStyle(AppTheme.textSecondary)
+                Text("Не удалось загрузить подборки")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                if let homeErrorMessage, !homeErrorMessage.isEmpty {
+                    Text(homeErrorMessage)
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button {
+                    Task { await loadHome() }
+                } label: {
+                    Text("Повторить")
+                        .font(.system(size: 21, weight: .semibold))
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(TVPillButtonStyle(isPrimary: true))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(containerPadding)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(AppTheme.surface)
+            )
+        } else {
+            ForEach(nonEmptyHomeSections) { section in
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 20) {
+                        Text(section.title)
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(AppTheme.textPrimary)
+
+                        Spacer(minLength: 0)
+
+                        if section.playableItems.count > 1 {
+                            Button {
+                                let playable = section.playableItems
+                                if let first = playable.first {
+                                    player.play(items: playable, startingAt: first)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 16, weight: .bold))
+                                    Text("Играть всё")
+                                        .font(.system(size: 20, weight: .semibold))
+                                }
+                                .padding(.horizontal, 26)
+                                .padding(.vertical, 11)
+                            }
+                            .buttonStyle(TVPillButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, containerPadding)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 32) {
+                            ForEach(section.items) { item in
+                                MediaCardView(item: item, cardSize: 300) {
+                                    if item.playable {
+                                        player.play(items: section.playableItems, startingAt: item)
+                                    } else {
+                                        onSelectCollection(item)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, containerPadding)
+                        .padding(.vertical, 18)
+                    }
+                }
+                .padding(.vertical, containerPadding)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(AppTheme.surface)
+                )
+            }
         }
     }
 
@@ -217,21 +361,51 @@ struct VideoStreamsView: View {
         }
     }
 
+    private func loadAllIfNeeded() async {
+        async let videosTask: Void = {
+            if !hasLoadedVideos {
+                await loadVideos()
+            }
+        }()
+        async let homeTask: Void = {
+            if !hasLoadedHome {
+                await loadHome()
+            }
+        }()
+        _ = await (videosTask, homeTask)
+    }
+
     private func loadVideos() async {
-        isLoading = true
-        errorMessage = nil
+        isLoadingVideos = true
+        videosErrorMessage = nil
         do {
             let response = try await APIClient.shared.fetchVideos()
             let trimmedTitle = response.title.trimmingCharacters(in: .whitespacesAndNewlines)
             blockTitle = trimmedTitle.isEmpty ? "Атмосферные видеопотоки" : trimmedTitle
             cards = response.cards
-            hasLoaded = true
-            isLoading = false
+            hasLoadedVideos = true
+            isLoadingVideos = false
         } catch is CancellationError {
-            isLoading = false
+            isLoadingVideos = false
         } catch {
-            errorMessage = error.localizedDescription
-            isLoading = false
+            videosErrorMessage = error.localizedDescription
+            isLoadingVideos = false
+        }
+    }
+
+    private func loadHome() async {
+        isLoadingHome = true
+        homeErrorMessage = nil
+        do {
+            let sections = try await APIClient.shared.fetchHome()
+            homeSections = sections
+            hasLoadedHome = true
+            isLoadingHome = false
+        } catch is CancellationError {
+            isLoadingHome = false
+        } catch {
+            homeErrorMessage = error.localizedDescription
+            isLoadingHome = false
         }
     }
 }

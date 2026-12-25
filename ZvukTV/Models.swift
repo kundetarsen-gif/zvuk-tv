@@ -46,6 +46,17 @@ enum ItemKind: String, Codable, Hashable {
         self == .track
     }
 
+    var playlistItemKindValue: String {
+        switch self {
+        case .chapter:
+            return "chapter"
+        case .episode:
+            return "episode"
+        case .track, .release, .playlist, .book, .podcast, .radio, .unknown:
+            return "track"
+        }
+    }
+
     var russianKindName: String {
         switch self {
         case .track:
@@ -175,6 +186,113 @@ struct ItemsResponse: Codable {
 
 struct APIErrorResponse: Codable {
     let error: String
+}
+
+struct HomeSection: Codable, Hashable, Identifiable {
+    let title: String
+    let items: [Item]
+
+    var id: String { title }
+
+    var playableItems: [Item] {
+        items.filter(\.playable)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case items
+    }
+
+    init(title: String, items: [Item]) {
+        self.title = title
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = (try? container.decode(String.self, forKey: .title)) ?? ""
+        self.items = (try? container.decode([Item].self, forKey: .items)) ?? []
+    }
+}
+
+struct HomeResponse: Codable {
+    let sections: [HomeSection]
+
+    enum CodingKeys: String, CodingKey {
+        case sections
+    }
+
+    init(sections: [HomeSection] = []) {
+        self.sections = sections
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.sections = (try? container.decode([HomeSection].self, forKey: .sections)) ?? []
+    }
+}
+
+struct CollectionDestination: Hashable {
+    let item: Item
+    let editable: Bool
+}
+
+struct PlaylistCreatedResponse: Codable {
+    let id: String
+    let name: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+    }
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let stringID = try? container.decode(String.self, forKey: .id) {
+            self.id = stringID
+        } else if let intID = try? container.decode(Int.self, forKey: .id) {
+            self.id = String(intID)
+        } else {
+            self.id = ""
+        }
+        self.name = (try? container.decode(String.self, forKey: .name)) ?? ""
+    }
+}
+
+struct PlaylistMutationResponse: Codable {
+    let id: String?
+    let removed: String?
+    let deleted: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case removed
+        case deleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let strID = try? container.decodeIfPresent(String.self, forKey: .id) {
+            self.id = strID
+        } else if let intID = try? container.decodeIfPresent(Int.self, forKey: .id) {
+            self.id = String(intID)
+        } else {
+            self.id = nil
+        }
+        if let strRemoved = try? container.decodeIfPresent(String.self, forKey: .removed) {
+            self.removed = strRemoved
+        } else if let intRemoved = try? container.decodeIfPresent(Int.self, forKey: .removed) {
+            self.removed = String(intRemoved)
+        } else {
+            self.removed = nil
+        }
+        self.deleted = try? container.decodeIfPresent(Bool.self, forKey: .deleted)
+    }
 }
 
 struct VideosResponse: Codable {

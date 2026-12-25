@@ -75,6 +75,56 @@ final class APIClient: Sendable {
         return try await request(url: url)
     }
 
+    func fetchHome() async throws -> [HomeSection] {
+        let url = makeURL(path: "/api/home")
+        let response: HomeResponse = try await request(url: url)
+        return response.sections
+    }
+
+    func createPlaylist(name: String) async throws -> PlaylistCreatedResponse {
+        struct CreatePlaylistBody: Encodable {
+            let name: String
+        }
+        return try await postJSON(
+            path: "/api/playlist/create",
+            body: CreatePlaylistBody(name: name)
+        )
+    }
+
+    func addToPlaylist(playlistId: String, itemId: String, kind: String = "track") async throws {
+        struct AddItemBody: Encodable {
+            let playlistId: String
+            let itemId: String
+            let kind: String
+        }
+        let _: PlaylistMutationResponse = try await postJSON(
+            path: "/api/playlist/add",
+            body: AddItemBody(playlistId: playlistId, itemId: itemId, kind: kind)
+        )
+    }
+
+    func removeFromPlaylist(playlistId: String, itemId: String, kind: String = "track") async throws {
+        struct RemoveItemBody: Encodable {
+            let playlistId: String
+            let itemId: String
+            let kind: String
+        }
+        let _: PlaylistMutationResponse = try await postJSON(
+            path: "/api/playlist/remove",
+            body: RemoveItemBody(playlistId: playlistId, itemId: itemId, kind: kind)
+        )
+    }
+
+    func deletePlaylist(id: String) async throws {
+        struct DeletePlaylistBody: Encodable {
+            let playlistId: String
+        }
+        let _: PlaylistMutationResponse = try await postJSON(
+            path: "/api/playlist/delete",
+            body: DeletePlaylistBody(playlistId: id)
+        )
+    }
+
     func fetchLyrics(id: String) async throws -> LyricsResult? {
         let url = makeURL(path: "/api/lyrics", queryItems: [
             URLQueryItem(name: "id", value: id)
@@ -154,6 +204,51 @@ final class APIClient: Sendable {
 
         do {
             return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+
+    private func postJSON<Body: Encodable, Response: Decodable>(path: String, body: Body) async throws -> Response {
+        let url = makeURL(path: path)
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = Config.requestTimeout
+        urlRequest.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+
+        do {
+            urlRequest.httpBody = try JSONEncoder().encode(body)
+        } catch {
+            throw APIError.invalidResponse
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+        guard (200...299).contains(httpResponse.statusCode) else {
+            if let apiError = try? decoder.decode(APIErrorResponse.self, from: data),
+               !apiError.error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw APIError.serverError(apiError.error)
+            }
+            throw APIError.serverError("Ошибка сервера (код \(httpResponse.statusCode))")
+        }
+
+        do {
+            return try decoder.decode(Response.self, from: data)
         } catch {
             throw APIError.invalidResponse
         }

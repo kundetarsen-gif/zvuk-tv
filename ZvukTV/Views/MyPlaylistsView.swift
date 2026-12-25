@@ -1,13 +1,16 @@
 import SwiftUI
 
 struct MyPlaylistsView: View {
-    var bottomPadding: CGFloat = 60
+    var bottomPadding: CGFloat = 48
+    var refreshTrigger: UUID = UUID()
     let onSelectCollection: (Item) -> Void
+    var onPlaylistsChanged: () -> Void = {}
 
     @State private var playlists: [Item] = []
     @State private var isLoading: Bool = false
     @State private var hasLoaded: Bool = false
     @State private var errorMessage: String?
+    @State private var showCreateSheet: Bool = false
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 32, alignment: .top),
@@ -29,16 +32,6 @@ struct MyPlaylistsView: View {
                 ErrorStateView(message: errorMessage) {
                     Task { await loadPlaylists(showLoader: true) }
                 }
-            } else if hasLoaded && playlists.isEmpty {
-                VStack(alignment: .leading, spacing: 28) {
-                    headerView
-                    EmptyStateView(
-                        systemImage: "books.vertical",
-                        title: "Плейлистов пока нет"
-                    )
-                }
-                .padding(.horizontal, 48)
-                .padding(.top, 12)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 28) {
@@ -49,6 +42,8 @@ struct MyPlaylistsView: View {
                             .foregroundStyle(AppTheme.textPrimary)
 
                         LazyVGrid(columns: columns, spacing: 40) {
+                            createPlaylistTile
+
                             ForEach(playlists) { item in
                                 MediaCardView(
                                     item: item,
@@ -60,6 +55,13 @@ struct MyPlaylistsView: View {
                             }
                         }
                         .padding(.vertical, 12)
+
+                        if hasLoaded && playlists.isEmpty {
+                            Text("Плейлистов пока нет")
+                                .font(.system(size: 24, weight: .medium))
+                                .foregroundStyle(AppTheme.textSecondary)
+                                .padding(.top, 8)
+                        }
                     }
                     .padding(.horizontal, 48)
                     .padding(.top, 12)
@@ -75,6 +77,30 @@ struct MyPlaylistsView: View {
             if hasLoaded {
                 Task { await loadPlaylists(showLoader: false) }
             }
+        }
+        .onChange(of: refreshTrigger) { _, _ in
+            Task { await loadPlaylists(showLoader: false) }
+        }
+        .fullScreenCover(isPresented: $showCreateSheet) {
+            CreatePlaylistSheet(
+                onCancel: {
+                    showCreateSheet = false
+                },
+                onCreated: { created in
+                    await loadPlaylists(showLoader: false)
+                    onPlaylistsChanged()
+                    showCreateSheet = false
+                    let newItem = Item(
+                        kind: .playlist,
+                        id: created.id,
+                        title: created.name,
+                        subtitle: "",
+                        image: "",
+                        playable: false
+                    )
+                    onSelectCollection(newItem)
+                }
+            )
         }
     }
 
@@ -95,6 +121,37 @@ struct MyPlaylistsView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private var createPlaylistTile: some View {
+        Button {
+            showCreateSheet = true
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(AppTheme.surfaceCard)
+                    Image(systemName: "text.badge.plus")
+                        .font(.system(size: 62, weight: .medium))
+                        .foregroundStyle(Color.white)
+                }
+                .frame(width: 280, height: 280)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Создать плейлист")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Text(" ")
+                        .font(.system(size: 18, weight: .regular))
+                }
+                .frame(width: 280, alignment: .leading)
+            }
+            .padding(6)
+        }
+        .buttonStyle(TVCardButtonStyle(cornerRadius: 22, focusScale: 1.05, borderWidth: 4))
     }
 
     private func loadPlaylists(showLoader: Bool) async {

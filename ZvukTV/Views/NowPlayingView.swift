@@ -27,6 +27,9 @@ struct NowPlayingView: View {
     @State private var lyricsLines: [LyricLine] = []
     @State private var lyricsLoadedTrackID: String?
     @State private var lyricsState: LyricsLoadState = .idle
+    @State private var showAddToPlaylist: Bool = false
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
 
     private enum LyricsLoadState: Equatable {
         case idle
@@ -98,6 +101,23 @@ struct NowPlayingView: View {
         }
         .task(id: lyricsTaskID) {
             await loadLyricsIfNeeded()
+        }
+        .onDisappear {
+            toastTask?.cancel()
+        }
+        .fullScreenCover(isPresented: $showAddToPlaylist) {
+            if let item = player.currentItem, !player.isRadio {
+                AddToPlaylistSheet(
+                    item: item,
+                    onAdded: { playlistName in
+                        showAddToPlaylist = false
+                        showToast("Добавлено в «\(playlistName)»")
+                    },
+                    onCancel: {
+                        showAddToPlaylist = false
+                    }
+                )
+            }
         }
     }
 
@@ -206,6 +226,36 @@ struct NowPlayingView: View {
                         .font(.system(size: 24, weight: .regular))
                         .foregroundStyle(AppTheme.textSecondary)
                         .lineLimit(1)
+                }
+
+                if !player.isRadio {
+                    HStack(spacing: 14) {
+                        Button {
+                            showAddToPlaylist = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus.circle")
+                                    .font(.system(size: 19, weight: .semibold))
+                                Text("В плейлист")
+                                    .font(.system(size: 19, weight: .semibold))
+                            }
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(TVPillButtonStyle())
+
+                        if let toastMessage {
+                            Text(toastMessage)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(AppTheme.accent)
+                                .lineLimit(1)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(AppTheme.accent.opacity(0.16))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.top, 8)
                 }
 
                 if player.isBuffering {
@@ -602,6 +652,17 @@ struct NowPlayingView: View {
                 return
             }
             lyricsState = .failed
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled {
+                toastMessage = nil
+            }
         }
     }
 }

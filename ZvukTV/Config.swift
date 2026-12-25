@@ -5,7 +5,7 @@ enum Config {
     static let baseURL = URL(string: "http://192.168.1.88:47394")!
     static let requestTimeout: TimeInterval = 15
     static let flacFallbackTimeoutSeconds: UInt64 = 30
-    static let appVersion = "2.0"
+    static let appVersion = "2.1"
     static let preferFlacStorageKey = "preferFlac"
     static let backgroundPlaybackStorageKey = "backgroundPlayback"
 }
