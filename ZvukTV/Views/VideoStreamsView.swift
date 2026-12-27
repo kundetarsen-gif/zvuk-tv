@@ -6,6 +6,7 @@ import UIKit
 struct VideoStreamsView: View {
     @EnvironmentObject private var player: AudioPlayer
     var bottomPadding: CGFloat = 48
+    var onPlaylistsChanged: () -> Void = {}
     var onSelectCollection: (Item) -> Void = { _ in }
 
     @State private var blockTitle: String = "Атмосферные видеопотоки"
@@ -19,6 +20,9 @@ struct VideoStreamsView: View {
     @State private var isLoadingHome: Bool = false
     @State private var hasLoadedHome: Bool = false
     @State private var homeErrorMessage: String?
+    @State private var itemForPlaylistSheet: Item?
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
 
     private struct VideoSelection: Identifiable {
         let index: Int
@@ -40,6 +44,22 @@ struct VideoStreamsView: View {
         .fullScreenCover(item: $selectedVideoIndex) { selection in
             VideoStreamPlayerView(cards: cards, initialIndex: selection.index)
         }
+        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+            AddToPlaylistSheet(
+                item: selectedItem,
+                onAdded: { playlistName in
+                    itemForPlaylistSheet = nil
+                    onPlaylistsChanged()
+                    showToast("Добавлено в «\(playlistName)»")
+                },
+                onCancel: {
+                    itemForPlaylistSheet = nil
+                }
+            )
+        }
+        .onDisappear {
+            toastTask?.cancel()
+        }
     }
 
     private func contentScrollView(totalWidth: CGFloat) -> some View {
@@ -50,6 +70,21 @@ struct VideoStreamsView: View {
 
         return ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 36) {
+                if let toastMessage {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20))
+                        Text(toastMessage)
+                            .font(.system(size: 20, weight: .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(AppTheme.accent)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 14)
+                    .background(AppTheme.accent.opacity(0.16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
                 videosSection(
                     containerPadding: containerPadding,
                     gridWidth: gridWidth,
@@ -228,6 +263,12 @@ struct VideoStreamsView: View {
                                         onSelectCollection(item)
                                     }
                                 }
+                                .playlistItemContextMenu(
+                                    item: item,
+                                    onAddToPlaylist: {
+                                        itemForPlaylistSheet = item
+                                    }
+                                )
                             }
                         }
                         .padding(.horizontal, containerPadding)
@@ -406,6 +447,17 @@ struct VideoStreamsView: View {
         } catch {
             homeErrorMessage = error.localizedDescription
             isLoadingHome = false
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled {
+                toastMessage = nil
+            }
         }
     }
 }

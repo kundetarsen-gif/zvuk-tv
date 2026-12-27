@@ -27,9 +27,11 @@ struct NowPlayingView: View {
     @State private var lyricsLines: [LyricLine] = []
     @State private var lyricsLoadedTrackID: String?
     @State private var lyricsState: LyricsLoadState = .idle
-    @State private var showAddToPlaylist: Bool = false
+    @State private var itemForPlaylistSheet: Item?
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
+
+    private let onPlaylistsChanged: () -> Void
 
     private enum LyricsLoadState: Equatable {
         case idle
@@ -50,8 +52,9 @@ struct NowPlayingView: View {
 
     private let segmentCount = 48
 
-    init(initialTab: NowPlayingTab = .track) {
+    init(initialTab: NowPlayingTab = .track, onPlaylistsChanged: @escaping () -> Void = {}) {
         _selectedTab = State(initialValue: initialTab)
+        self.onPlaylistsChanged = onPlaylistsChanged
     }
 
     var body: some View {
@@ -105,19 +108,18 @@ struct NowPlayingView: View {
         .onDisappear {
             toastTask?.cancel()
         }
-        .fullScreenCover(isPresented: $showAddToPlaylist) {
-            if let item = player.currentItem, !player.isRadio {
-                AddToPlaylistSheet(
-                    item: item,
-                    onAdded: { playlistName in
-                        showAddToPlaylist = false
-                        showToast("Добавлено в «\(playlistName)»")
-                    },
-                    onCancel: {
-                        showAddToPlaylist = false
-                    }
-                )
-            }
+        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+            AddToPlaylistSheet(
+                item: selectedItem,
+                onAdded: { playlistName in
+                    itemForPlaylistSheet = nil
+                    onPlaylistsChanged()
+                    showToast("Добавлено в «\(playlistName)»")
+                },
+                onCancel: {
+                    itemForPlaylistSheet = nil
+                }
+            )
         }
     }
 
@@ -204,34 +206,52 @@ struct NowPlayingView: View {
     }
 
     private func trackInfoTab(item: Item) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 18) {
             Spacer(minLength: 8)
 
-            CoverImageView(item: item, size: 460, cornerRadius: 12)
-                .shadow(color: Color.black.opacity(0.6), radius: 36, x: 0, y: 18)
+            Button {
+                player.togglePlayPause()
+            } label: {
+                VStack(spacing: 22) {
+                    CoverImageView(item: item, size: 460, cornerRadius: 12)
+                        .shadow(color: Color.black.opacity(0.6), radius: 36, x: 0, y: 18)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(item.title)
+                            .font(.system(size: 36, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        if !item.subtitle.isEmpty {
+                            Text(item.subtitle)
+                                .font(.system(size: 24, weight: .regular))
+                                .foregroundStyle(AppTheme.textSecondary)
+                                .lineLimit(1)
+                        } else if player.isRadio {
+                            Text("Радиостанция")
+                                .font(.system(size: 24, weight: .regular))
+                                .foregroundStyle(AppTheme.textSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(width: 460, alignment: .leading)
+                }
+                .padding(10)
+            }
+            .buttonStyle(TVPlainFocusButtonStyle(cornerRadius: 18))
+            .playlistItemContextMenu(
+                item: item,
+                onAddToPlaylist: {
+                    itemForPlaylistSheet = item
+                }
+            )
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(item.title)
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(2)
-
-                if !item.subtitle.isEmpty {
-                    Text(item.subtitle)
-                        .font(.system(size: 24, weight: .regular))
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .lineLimit(1)
-                } else if player.isRadio {
-                    Text("Радиостанция")
-                        .font(.system(size: 24, weight: .regular))
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .lineLimit(1)
-                }
-
                 if !player.isRadio {
                     HStack(spacing: 14) {
                         Button {
-                            showAddToPlaylist = true
+                            itemForPlaylistSheet = item
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "plus.circle")
@@ -255,7 +275,6 @@ struct NowPlayingView: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    .padding(.top, 8)
                 }
 
                 if player.isBuffering {
@@ -445,6 +464,12 @@ struct NowPlayingView: View {
                                     ) {
                                         player.playItemAtQueueIndex(queueIndex)
                                     }
+                                    .playlistItemContextMenu(
+                                        item: queueItem,
+                                        onAddToPlaylist: {
+                                            itemForPlaylistSheet = queueItem
+                                        }
+                                    )
                                     .id(queueIndex)
                                 }
                             }
@@ -531,12 +556,26 @@ struct NowPlayingView: View {
                     .focused($focusedControl, equals: .shuffle)
                 }
 
-                HStack {
+                HStack(spacing: 14) {
                     Spacer(minLength: 0)
                     QualityBitrateView(
                         quality: player.currentQuality,
                         bitrateKbps: player.bitrateKbps
                     )
+                    if !player.isRadio, let item = player.currentItem, item.playable {
+                        Menu {
+                            Button {
+                                itemForPlaylistSheet = item
+                            } label: {
+                                Label("Добавить в плейлист…", systemImage: "plus.circle")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 28, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 48, height: 48)
+                        }
+                    }
                 }
             }
 

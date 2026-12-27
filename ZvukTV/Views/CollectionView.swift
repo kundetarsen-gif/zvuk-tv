@@ -7,6 +7,7 @@ struct CollectionView: View {
     let collection: Item
     var editable: Bool = false
     var bottomPadding: CGFloat = 48
+    var refreshTrigger: UUID = UUID()
     var onPlaylistsChanged: () -> Void = {}
 
     @State private var items: [Item] = []
@@ -17,6 +18,9 @@ struct CollectionView: View {
     @State private var removingRowKey: String?
     @State private var showDeleteConfirmation: Bool = false
     @State private var isDeletingPlaylist: Bool = false
+    @State private var itemForPlaylistSheet: Item?
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
 
     private enum EditableRowFocus: Hashable {
         case play(String)
@@ -42,6 +46,12 @@ struct CollectionView: View {
             return russianPlural(count: items.count, one: "глава", few: "главы", many: "глав")
         case .podcast:
             return russianPlural(count: items.count, one: "выпуск", few: "выпуска", many: "выпусков")
+        case .playlist:
+            let hasMixedKinds = items.contains { $0.kind != .track }
+            if hasMixedKinds {
+                return russianPlural(count: items.count, one: "элемент", few: "элемента", many: "элементов")
+            }
+            return russianPlural(count: items.count, one: "трек", few: "трека", many: "треков")
         default:
             return russianPlural(count: items.count, one: "трек", few: "трека", many: "треков")
         }
@@ -66,6 +76,21 @@ struct CollectionView: View {
             VStack(alignment: .leading, spacing: 32) {
                 headerView
 
+                if let toastMessage {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20))
+                        Text(toastMessage)
+                            .font(.system(size: 20, weight: .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(AppTheme.accent)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 14)
+                    .background(AppTheme.accent.opacity(0.16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
                 if let mutationErrorMessage {
                     HStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -82,7 +107,7 @@ struct CollectionView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
-                if isLoading {
+                if isLoading && !hasLoaded {
                     VStack(spacing: 18) {
                         ProgressView()
                             .scaleEffect(1.3)
@@ -92,9 +117,9 @@ struct CollectionView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 60)
-                } else if let errorMessage {
+                } else if let errorMessage, items.isEmpty {
                     ErrorStateView(message: errorMessage) {
-                        Task { await loadCollection() }
+                        Task { await loadCollection(showLoader: true) }
                     }
                 } else if hasLoaded && items.isEmpty {
                     EmptyStateView(
@@ -122,6 +147,16 @@ struct CollectionView: View {
                                         }
                                     }
                                     .focused($focusedRowControl, equals: .play(rowKey))
+                                    .playlistItemContextMenu(
+                                        item: item,
+                                        canRemove: true,
+                                        onAddToPlaylist: {
+                                            itemForPlaylistSheet = item
+                                        },
+                                        onRemove: {
+                                            removeTrack(item: item, at: offset, rowKey: rowKey)
+                                        }
+                                    )
 
                                     Button {
                                         removeTrack(item: item, at: offset, rowKey: rowKey)
@@ -157,6 +192,12 @@ struct CollectionView: View {
                                         player.play(items: playableItems, startingAt: item)
                                     }
                                 }
+                                .playlistItemContextMenu(
+                                    item: item,
+                                    onAddToPlaylist: {
+                                        itemForPlaylistSheet = item
+                                    }
+                                )
                             }
                         }
                     }
@@ -172,7 +213,36 @@ struct CollectionView: View {
             .padding(.bottom, bottomPadding)
         }
         .task(id: collection.id) {
-            await loadCollection()
+            await loadCollection(showLoader: !hasLoaded)
+        }
+        .onAppear {
+            if collection.kind == .playlist && hasLoaded {
+                Task { await loadCollection(showLoader: false) }
+            }
+        }
+        .onChange(of: refreshTrigger) { _, _ in
+            if collection.kind == .playlist {
+                Task { await loadCollection(showLoader: false) }
+            }
+        }
+        .onDisappear {
+            toastTask?.cancel()
+        }
+        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+            AddToPlaylistSheet(
+                item: selectedItem,
+                onAdded: { playlistName in
+                    itemForPlaylistSheet = nil
+                    showToast("Добавлено в «\(playlistName)»")
+                    onPlaylistsChanged()
+                    if collection.kind == .playlist {
+                        Task { await loadCollection(showLoader: false) }
+                    }
+                },
+                onCancel: {
+                    itemForPlaylistSheet = nil
+                }
+            )
         }
         .alert("Удалить плейлист «\(collection.title)»?", isPresented: $showDeleteConfirmation) {
             Button("Удалить", role: .destructive) {
@@ -253,8 +323,10 @@ struct CollectionView: View {
         )
     }
 
-    private func loadCollection() async {
-        isLoading = true
+    private func loadCollection(showLoader: Bool) async {
+        if showLoader {
+            isLoading = true
+        }
         errorMessage = nil
         do {
             let fetched = try await APIClient.shared.collection(kind: collection.kind, id: collection.id)
@@ -264,7 +336,9 @@ struct CollectionView: View {
         } catch is CancellationError {
             isLoading = false
         } catch {
-            errorMessage = error.localizedDescription
+            if items.isEmpty {
+                errorMessage = error.localizedDescription
+            }
             isLoading = false
         }
     }
@@ -290,6 +364,7 @@ struct CollectionView: View {
                 }
                 removingRowKey = nil
                 onPlaylistsChanged()
+                await loadCollection(showLoader: false)
             } catch is CancellationError {
                 removingRowKey = nil
             } catch {
@@ -316,6 +391,17 @@ struct CollectionView: View {
         } catch {
             mutationErrorMessage = error.localizedDescription
             isDeletingPlaylist = false
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled {
+                toastMessage = nil
+            }
         }
     }
 }

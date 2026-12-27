@@ -139,7 +139,7 @@ struct Item: Codable, Hashable, Identifiable {
             return nil
         }
         let trimmed = image.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.hasPrefix("https://") else {
+        guard !trimmed.isEmpty, trimmed.lowercased().hasPrefix("https://") else {
             return nil
         }
         let resolved = trimmed.replacingOccurrences(of: "{size}", with: "600")

@@ -5,6 +5,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     case search
     case collection
     case radio
+    case books
     case settings
 
     var id: String { rawValue }
@@ -19,6 +20,8 @@ enum AppTab: String, CaseIterable, Identifiable {
             return "Коллекция"
         case .radio:
             return "Радио"
+        case .books:
+            return "Книги"
         case .settings:
             return "Настройки"
         }
@@ -34,6 +37,8 @@ enum AppTab: String, CaseIterable, Identifiable {
             return "books.vertical"
         case .radio:
             return "radio"
+        case .books:
+            return "book"
         case .settings:
             return "gearshape"
         }
@@ -73,6 +78,7 @@ struct RootView: View {
                                     collection: destination.item,
                                     editable: destination.editable,
                                     bottomPadding: contentBottomPadding,
+                                    refreshTrigger: playlistsRevision,
                                     onPlaylistsChanged: {
                                         playlistsRevision = UUID()
                                     }
@@ -99,8 +105,13 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: player.currentItem?.id)
         .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingView(initialTab: nowPlayingInitialTab)
-                .environmentObject(player)
+            NowPlayingView(
+                initialTab: nowPlayingInitialTab,
+                onPlaylistsChanged: {
+                    playlistsRevision = UUID()
+                }
+            )
+            .environmentObject(player)
         }
         .onPlayPauseCommand {
             if player.currentItem != nil {
@@ -224,6 +235,9 @@ struct RootView: View {
         case .home:
             VideoStreamsView(
                 bottomPadding: contentBottomPadding,
+                onPlaylistsChanged: {
+                    playlistsRevision = UUID()
+                },
                 onSelectCollection: {
                     navigationPath.append(CollectionDestination(item: $0, editable: false))
                 }
@@ -232,6 +246,9 @@ struct RootView: View {
             SearchView(
                 focusTrigger: searchFocusTrigger,
                 bottomPadding: contentBottomPadding,
+                onPlaylistsChanged: {
+                    playlistsRevision = UUID()
+                },
                 onSelectCollection: {
                     navigationPath.append(CollectionDestination(item: $0, editable: false))
                 }
@@ -253,6 +270,13 @@ struct RootView: View {
                 onOpenNowPlaying: {
                     nowPlayingInitialTab = .track
                     showNowPlaying = true
+                }
+            )
+        case .books:
+            BooksView(
+                bottomPadding: contentBottomPadding,
+                onSelectCollection: {
+                    navigationPath.append(CollectionDestination(item: $0, editable: false))
                 }
             )
         case .settings:

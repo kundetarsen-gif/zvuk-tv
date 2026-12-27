@@ -3,7 +3,8 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var player: AudioPlayer
     var focusTrigger: UUID = UUID()
-    var bottomPadding: CGFloat = 60
+    var bottomPadding: CGFloat = 48
+    var onPlaylistsChanged: () -> Void = {}
     let onSelectCollection: (Item) -> Void
 
     @State private var query: String = ""
@@ -12,11 +13,29 @@ struct SearchView: View {
     @State private var isLoading: Bool = false
     @State private var hasSearched: Bool = false
     @State private var errorMessage: String?
+    @State private var itemForPlaylistSheet: Item?
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
     @FocusState private var isSearchFieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             searchBar
+
+            if let toastMessage {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 19))
+                    Text(toastMessage)
+                        .font(.system(size: 19, weight: .semibold))
+                }
+                .foregroundStyle(AppTheme.accent)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(AppTheme.accent.opacity(0.16))
+                .clipShape(Capsule())
+                .padding(.horizontal, 48)
+            }
 
             if isLoading {
                 VStack(spacing: 20) {
@@ -58,6 +77,22 @@ struct SearchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: focusTrigger) { _, _ in
             isSearchFieldFocused = true
+        }
+        .onDisappear {
+            toastTask?.cancel()
+        }
+        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+            AddToPlaylistSheet(
+                item: selectedItem,
+                onAdded: { playlistName in
+                    itemForPlaylistSheet = nil
+                    onPlaylistsChanged()
+                    showToast("Добавлено в «\(playlistName)»")
+                },
+                onCancel: {
+                    itemForPlaylistSheet = nil
+                }
+            )
         }
     }
 
@@ -135,6 +170,12 @@ struct SearchView: View {
                                             onSelectCollection(item)
                                         }
                                     }
+                                    .playlistItemContextMenu(
+                                        item: item,
+                                        onAddToPlaylist: {
+                                            itemForPlaylistSheet = item
+                                        }
+                                    )
                                 }
                             }
                             .padding(.horizontal, 48)
@@ -169,6 +210,17 @@ struct SearchView: View {
             } catch {
                 errorMessage = error.localizedDescription
                 isLoading = false
+            }
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled {
+                toastMessage = nil
             }
         }
     }

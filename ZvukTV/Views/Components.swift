@@ -310,32 +310,44 @@ struct GeneratedCoverView: View {
                 endRadius: size * 0.7
             )
 
-            if showBrandMark && size >= 64 {
-                VStack {
-                    HStack(spacing: 6) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: max(11, size * 0.07), weight: .bold))
-                        if size >= 180 {
-                            Text("Звук")
-                                .font(.system(size: max(14, size * 0.065), weight: .bold))
+            if size >= 90 {
+                VStack(alignment: .leading, spacing: 8) {
+                    if showBrandMark {
+                        HStack(spacing: 6) {
+                            Image(systemName: "waveform")
+                                .font(.system(size: max(12, size * 0.07), weight: .bold))
+                            if size >= 180 {
+                                Text("Звук")
+                                    .font(.system(size: max(14, size * 0.065), weight: .bold))
+                            }
+                            Spacer(minLength: 0)
                         }
+                        .foregroundStyle(Color.white.opacity(0.92))
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Text(displayTitle)
+                        .font(.system(size: titleFontSize, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.leading)
+                        .shadow(color: Color.black.opacity(0.35), radius: 6, x: 0, y: 2)
+                }
+                .padding(contentPadding)
+                .frame(width: size, height: size, alignment: .leading)
+            } else if showBrandMark && size >= 64 {
+                VStack(spacing: 0) {
+                    HStack {
+                        Image(systemName: "waveform")
+                            .font(.system(size: max(11, size * 0.24), weight: .bold))
+                            .foregroundStyle(Color.white.opacity(0.92))
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(Color.white.opacity(0.92))
                     Spacer(minLength: 0)
                 }
                 .padding(contentPadding)
-            }
-
-            if size >= 90 {
-                Text(displayTitle)
-                    .font(.system(size: titleFontSize, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.75)
-                    .multilineTextAlignment(.leading)
-                    .shadow(color: Color.black.opacity(0.3), radius: 6, x: 0, y: 2)
-                    .padding(contentPadding)
             } else {
                 Image(systemName: "waveform")
                     .font(.system(size: size * 0.36, weight: .bold))
@@ -354,7 +366,6 @@ struct CoverImageView: View {
     var cornerRadius: CGFloat = 20
 
     @State private var loadedImage: UIImage?
-    @State private var didAttemptLoad: Bool = false
 
     var body: some View {
         ZStack {
@@ -384,19 +395,17 @@ struct CoverImageView: View {
         .task(id: item.artworkURL) {
             guard item.kind != .radio, let url = item.artworkURL else {
                 loadedImage = nil
-                didAttemptLoad = true
                 return
             }
             if let cached = ImageCache.shared.cachedImage(for: url) {
                 loadedImage = cached
-                didAttemptLoad = true
                 return
             }
-            if !didAttemptLoad {
-                loadedImage = nil
+            loadedImage = nil
+            let fetched = await ImageCache.shared.image(for: url)
+            if !Task.isCancelled {
+                loadedImage = fetched
             }
-            loadedImage = await ImageCache.shared.image(for: url)
-            didAttemptLoad = true
         }
     }
 }
@@ -635,6 +644,11 @@ struct TrackRowView: View {
                             .font(.system(size: 20, weight: .regular))
                             .foregroundStyle(AppTheme.textSecondary)
                             .lineLimit(1)
+                    } else if item.kind == .chapter || item.kind == .episode {
+                        Text(item.kind.russianKindName)
+                            .font(.system(size: 20, weight: .regular))
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .lineLimit(1)
                     }
                 }
 
@@ -747,5 +761,34 @@ struct EmptyStateView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(48)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func playlistItemContextMenu(
+        item: Item,
+        canRemove: Bool = false,
+        onAddToPlaylist: @escaping () -> Void,
+        onRemove: (() -> Void)? = nil
+    ) -> some View {
+        let canAdd = item.playable && item.kind != .radio
+        let showRemove = canRemove && onRemove != nil
+        if canAdd || showRemove {
+            self.contextMenu {
+                if canAdd {
+                    Button(action: onAddToPlaylist) {
+                        Label("Добавить в плейлист…", systemImage: "plus.circle")
+                    }
+                }
+                if showRemove, let onRemove {
+                    Button(role: .destructive, action: onRemove) {
+                        Label("Убрать из плейлиста", systemImage: "minus.circle")
+                    }
+                }
+            }
+        } else {
+            self
+        }
     }
 }
