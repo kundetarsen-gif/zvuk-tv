@@ -13,7 +13,7 @@ struct SearchView: View {
     @State private var isLoading: Bool = false
     @State private var hasSearched: Bool = false
     @State private var errorMessage: String?
-    @State private var itemForPlaylistSheet: Item?
+    @State private var playlistSheetTarget: PlaylistAddTarget?
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
     @FocusState private var isSearchFieldFocused: Bool
@@ -81,16 +81,16 @@ struct SearchView: View {
         .onDisappear {
             toastTask?.cancel()
         }
-        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+        .fullScreenCover(item: $playlistSheetTarget) { target in
             AddToPlaylistSheet(
-                item: selectedItem,
-                onAdded: { playlistName in
-                    itemForPlaylistSheet = nil
+                target: target,
+                onAdded: { result in
+                    playlistSheetTarget = nil
                     onPlaylistsChanged()
-                    showToast("Добавлено в «\(playlistName)»")
+                    showToast(result.toastText)
                 },
                 onCancel: {
-                    itemForPlaylistSheet = nil
+                    playlistSheetTarget = nil
                 }
             )
         }
@@ -173,7 +173,10 @@ struct SearchView: View {
                                     .playlistItemContextMenu(
                                         item: item,
                                         onAddToPlaylist: {
-                                            itemForPlaylistSheet = item
+                                            playlistSheetTarget = .item(item)
+                                        },
+                                        onAddBookToPlaylist: {
+                                            playlistSheetTarget = .book(item)
                                         }
                                     )
                                 }

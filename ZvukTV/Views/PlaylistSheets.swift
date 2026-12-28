@@ -134,9 +134,52 @@ struct CreatePlaylistSheet: View {
     }
 }
 
+enum PlaylistAddTarget: Identifiable, Hashable {
+    case item(Item)
+    case book(Item)
+
+    var id: String {
+        switch self {
+        case .item(let item):
+            return "item:\(item.kind.rawValue):\(item.id)"
+        case .book(let book):
+            return "book:\(book.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .item(let item), .book(let item):
+            return item.title
+        }
+    }
+
+    var sheetTitle: String {
+        switch self {
+        case .item:
+            return "Добавить в плейлист"
+        case .book:
+            return "Добавить книгу в плейлист"
+        }
+    }
+}
+
+struct PlaylistAddResult {
+    let playlistName: String
+    let addedChaptersCount: Int?
+
+    var toastText: String {
+        if let count = addedChaptersCount {
+            let chapters = russianPlural(count: count, one: "глава", few: "главы", many: "глав")
+            return "Книга добавлена в «\(playlistName)» (\(chapters))"
+        }
+        return "Добавлено в «\(playlistName)»"
+    }
+}
+
 struct AddToPlaylistSheet: View {
-    let item: Item
-    let onAdded: (String) -> Void
+    let target: PlaylistAddTarget
+    let onAdded: (PlaylistAddResult) -> Void
     let onCancel: () -> Void
 
     @State private var playlists: [Item] = []
@@ -147,6 +190,28 @@ struct AddToPlaylistSheet: View {
     @State private var addingPlaylistID: String?
     @State private var isCreatingNew: Bool = false
 
+    init(
+        target: PlaylistAddTarget,
+        onAdded: @escaping (PlaylistAddResult) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.target = target
+        self.onAdded = onAdded
+        self.onCancel = onCancel
+    }
+
+    init(
+        item: Item,
+        onAdded: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.target = .item(item)
+        self.onAdded = { result in
+            onAdded(result.playlistName)
+        }
+        self.onCancel = onCancel
+    }
+
     var body: some View {
         if isCreatingNew {
             CreatePlaylistSheet(
@@ -156,15 +221,24 @@ struct AddToPlaylistSheet: View {
                     isCreatingNew = false
                 },
                 onCreated: { created in
-                    try await APIClient.shared.addToPlaylist(
-                        playlistId: created.id,
-                        itemId: item.id,
-                        kind: item.kind.playlistItemKindValue
-                    )
                     let displayName = created.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? "плейлист"
                         : created.name
-                    onAdded(displayName)
+                    switch target {
+                    case .item(let item):
+                        try await APIClient.shared.addToPlaylist(
+                            playlistId: created.id,
+                            itemId: item.id,
+                            kind: item.kind.playlistItemKindValue
+                        )
+                        onAdded(PlaylistAddResult(playlistName: displayName, addedChaptersCount: nil))
+                    case .book(let book):
+                        let added = try await APIClient.shared.addBookToPlaylist(
+                            playlistId: created.id,
+                            bookId: book.id
+                        )
+                        onAdded(PlaylistAddResult(playlistName: displayName, addedChaptersCount: added))
+                    }
                 }
             )
         } else {
@@ -191,10 +265,10 @@ struct AddToPlaylistSheet: View {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Добавить в плейлист")
+                        Text(target.sheetTitle)
                             .font(.system(size: 40, weight: .bold))
                             .foregroundStyle(AppTheme.textPrimary)
-                        Text(item.title)
+                        Text(target.title)
                             .font(.system(size: 22, weight: .regular))
                             .foregroundStyle(AppTheme.textSecondary)
                             .lineLimit(1)
@@ -276,7 +350,7 @@ struct AddToPlaylistSheet: View {
                         LazyVStack(spacing: 12) {
                             ForEach(playlists) { playlist in
                                 Button {
-                                    addItem(to: playlist)
+                                    addTarget(to: playlist)
                                 } label: {
                                     HStack(spacing: 18) {
                                         CoverImageView(item: playlist, size: 56, cornerRadius: 10)
@@ -338,7 +412,7 @@ struct AddToPlaylistSheet: View {
         }
     }
 
-    private func addItem(to playlist: Item) {
+    private func addTarget(to playlist: Item) {
         guard addingPlaylistID == nil else {
             return
         }
@@ -347,13 +421,23 @@ struct AddToPlaylistSheet: View {
 
         Task {
             do {
-                try await APIClient.shared.addToPlaylist(
-                    playlistId: playlist.id,
-                    itemId: item.id,
-                    kind: item.kind.playlistItemKindValue
-                )
-                addingPlaylistID = nil
-                onAdded(playlist.title)
+                switch target {
+                case .item(let item):
+                    try await APIClient.shared.addToPlaylist(
+                        playlistId: playlist.id,
+                        itemId: item.id,
+                        kind: item.kind.playlistItemKindValue
+                    )
+                    addingPlaylistID = nil
+                    onAdded(PlaylistAddResult(playlistName: playlist.title, addedChaptersCount: nil))
+                case .book(let book):
+                    let added = try await APIClient.shared.addBookToPlaylist(
+                        playlistId: playlist.id,
+                        bookId: book.id
+                    )
+                    addingPlaylistID = nil
+                    onAdded(PlaylistAddResult(playlistName: playlist.title, addedChaptersCount: added))
+                }
             } catch is CancellationError {
                 addingPlaylistID = nil
             } catch {

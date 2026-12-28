@@ -770,15 +770,22 @@ extension View {
         item: Item,
         canRemove: Bool = false,
         onAddToPlaylist: @escaping () -> Void,
+        onAddBookToPlaylist: (() -> Void)? = nil,
         onRemove: (() -> Void)? = nil
     ) -> some View {
-        let canAdd = item.playable && item.kind != .radio
+        let canAddItem = item.playable && item.kind != .radio
+        let canAddBook = item.kind == .book && onAddBookToPlaylist != nil
         let showRemove = canRemove && onRemove != nil
-        if canAdd || showRemove {
+        if canAddItem || canAddBook || showRemove {
             self.contextMenu {
-                if canAdd {
+                if canAddItem {
                     Button(action: onAddToPlaylist) {
                         Label("Добавить в плейлист…", systemImage: "plus.circle")
+                    }
+                }
+                if canAddBook, let onAddBookToPlaylist {
+                    Button(action: onAddBookToPlaylist) {
+                        Label("Добавить книгу в плейлист…", systemImage: "plus.circle")
                     }
                 }
                 if showRemove, let onRemove {

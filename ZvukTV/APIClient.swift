@@ -103,6 +103,21 @@ final class APIClient: Sendable {
         )
     }
 
+    func addBookToPlaylist(playlistId: String, bookId: String) async throws -> Int {
+        struct AddBookBody: Encodable {
+            let playlistId: String
+            let bookId: String
+        }
+        struct AddBookResponse: Decodable {
+            let added: Int
+        }
+        let response: AddBookResponse = try await postJSON(
+            path: "/api/playlist/add_book",
+            body: AddBookBody(playlistId: playlistId, bookId: bookId)
+        )
+        return response.added
+    }
+
     func removeFromPlaylist(playlistId: String, itemId: String, kind: String = "track") async throws {
         struct RemoveItemBody: Encodable {
             let playlistId: String

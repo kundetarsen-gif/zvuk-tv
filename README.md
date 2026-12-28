@@ -1,6 +1,23 @@
 # ZvukTV («Звук» для Apple TV)
 
-Нативный tvOS-клиент (SwiftUI, tvOS 17.0+, только системные фреймворки) для домашнего сервера `zvuk-online` (`http://192.168.1.88:47394`). Версия **2.1** — интерфейс в стиле оригинального сайта `zvuk.com` с полками подборок `/api/home`, «Атмосферными видеопотоками», вкладкой «Книги», закреплённым мини-плеером, «Рулеткой», текстами «СЛОВА», реальным битрейтом, фоновым воспроизведением и управлением смешанными плейлистами.
+Нативный tvOS-клиент (SwiftUI, tvOS 17.0+, только системные фреймворки) для домашнего сервера `zvuk-online` (`http://192.168.1.88:47394`). Версия **2.2** — интерфейс в стиле оригинального сайта `zvuk.com` с полками подборок `/api/home`, «Атмосферными видеопотоками», вкладкой «Книги», добавлением книги целиком в плейлист, закреплённым мини-плеером, «Рулеткой», текстами «СЛОВА», реальным битрейтом, фоновым воспроизведением и управлением смешанными плейлистами.
+
+## Что изменилось в раунде 5 (v2.2)
+
+- **Добавление книги целиком в плейлист (`APIClient.swift`)**:
+  - добавлен метод `addBookToPlaylist(playlistId:bookId:) async throws -> Int` (`POST /api/playlist/add_book`, тело `{"playlistId","bookId"}`, возвращает `added` — число добавленных глав).
+- **Два режима `AddToPlaylistSheet` (`Views/PlaylistSheets.swift`)**:
+  - добавлены `PlaylistAddTarget` (`.item(Item)` / `.book(Item)`) и `PlaylistAddResult` (текст подтверждения для элемента — «Добавлено в «Название»», для книги — «Книга добавлена в «Название» (N глав)»);
+  - заголовок листа: «Добавить в плейлист» (трек/глава/выпуск) или «Добавить книгу в плейлист» (книга целиком);
+  - пункт «Создать новый плейлист…» работает в обоих режимах (создание → немедленное добавление элемента или всей книги);
+  - сохранён совместимый инициализатор `init(item:onAdded:onCancel:)` — поведение отдельных глав в `NowPlayingView` и списках не изменилось.
+- **Экран книги (`Views/CollectionView.swift`)**:
+  - в шапке рядом с кнопкой «Слушать» для `collection.kind == .book` добавлена кнопка **«＋ В плейлист»** с подписью-действием «Добавить книгу целиком в плейлист…» (показывается при фокусе и задаётся через `accessibilityLabel`);
+  - после добавления книги показывается тост «Книга добавлена в «Название» (N глав)» и обновляется список плейлистов (`onPlaylistsChanged`).
+- **Контекстное меню на карточках книг (`Views/Components.swift`, `Views/BooksView.swift`, `Views/VideoStreamsView.swift`, `Views/SearchView.swift`, `Views/RootView.swift`)**:
+  - модификатор `playlistItemContextMenu` расширен опциональным `onAddBookToPlaylist`: для `item.kind == .book` показывается пункт «Добавить книгу в плейлист…»;
+  - подключён лист в режиме книги с тостом и `onPlaylistsChanged()` во вкладке «Книги» (`BooksView`), в секции «Книги» на Главной (`VideoStreamsView`) и в результатах поиска (`SearchView`).
+- **Версия**: `Config.appVersion` обновлена до `"2.2"`. `Info.plist`, `project.yml`, `.github/`, `ресурсы/`, `референсы/`, `ТЗ*.md` и `промпт*.md` не трогались.
 
 ## Что изменилось в раунде 4 (v2.1)
 
@@ -33,21 +50,21 @@
 
 - `ZvukTV/Info.plist` — конфигурация бандла, ATS и `UIBackgroundModes = [audio]` (не изменялся).
 - `ZvukTV/ZvukTVApp.swift` — точка входа `@main`, единый `@StateObject AudioPlayer`.
-- `ZvukTV/Config.swift` — адрес сервера, таймауты, версия `2.1`, ключи настроек, палитра и 9 градиентных пар обложек (не изменялся).
+- `ZvukTV/Config.swift` — адрес сервера, таймауты, версия `2.2`, ключи настроек, палитра и 9 градиентных пар обложек.
 - `ZvukTV/Models.swift` — модели API (`Item` с поддержкой любых `https://`-обложек, `HomeResponse`/`HomeSection`, `CollectionDestination`, модели плейлистов/видео/текстов), `RepeatMode`, FNV-1a, `ImageCache`.
-- `ZvukTV/APIClient.swift` — HTTP-клиент к домашнему серверу (`GET` + `postJSON` для мутаций плейлистов).
+- `ZvukTV/APIClient.swift` — HTTP-клиент к домашнему серверу (`GET` + `postJSON` для мутаций плейлистов, включая `addBookToPlaylist`).
 - `ZvukTV/AudioPlayer.swift` — `AVPlayer`, авто-откат FLAC → MP3 320, «Рулетка», повтор, битрейт, `stop()`, обработка `scenePhase`, `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`.
-- `ZvukTV/Views/Components.swift` — стили фокуса, `GeneratedCoverView`, `CoverImageView`, `QualityBadge`/`QualityBitrateView`, `MediaCardView`, `TrackRowView`, `playlistItemContextMenu`, пустые состояния и ошибки.
-- `ZvukTV/Views/VideoStreamsView.swift` — экран «Главная»: «Атмосферные видеопотоки» + полки `/api/home` (с `.contextMenu`) и полноэкранный видеоплеер.
-- `ZvukTV/Views/BooksView.swift` — вкладка «Книги» из секции «Книги» в `/api/home`.
-- `ZvukTV/Views/PlaylistSheets.swift` — модальные экраны создания плейлиста и добавления трека/главы/выпуска в плейлист.
+- `ZvukTV/Views/Components.swift` — стили фокуса, `GeneratedCoverView`, `CoverImageView`, `QualityBadge`/`QualityBitrateView`, `MediaCardView`, `TrackRowView`, `playlistItemContextMenu` (с поддержкой книг), пустые состояния и ошибки.
+- `ZvukTV/Views/VideoStreamsView.swift` — экран «Главная»: «Атмосферные видеопотоки» + полки `/api/home` (с `.contextMenu` для треков и книг) и полноэкранный видеоплеер.
+- `ZvukTV/Views/BooksView.swift` — вкладка «Книги» из секции «Книги» в `/api/home` с `.contextMenu` «Добавить книгу в плейлист…».
+- `ZvukTV/Views/PlaylistSheets.swift` — модальные экраны создания плейлиста и добавления элемента (`item`) или книги целиком (`book`) в плейлист.
 - `ZvukTV/Views/RootView.swift` — верхняя панель, сайдбар (включая «Книги» и «Сейчас играет»), навигация и закреплённый нижний мини-плеер.
-- `ZvukTV/Views/SearchView.swift` — поиск с горизонтальными полками, «Играть всё» и `.contextMenu`.
+- `ZvukTV/Views/SearchView.swift` — поиск с горизонтальными полками, «Играть всё» и `.contextMenu` для треков и книг.
 - `ZvukTV/Views/MyPlaylistsView.swift` — раздел «Коллекция» с плиткой «Создать плейлист» и сеткой своих плейлистов.
 - `ZvukTV/Views/RadioView.swift` — сетка радиостанций с цветными плитками и бейджем `LIVE`.
-- `ZvukTV/Views/CollectionView.swift` — экран плейлиста/альбома/книги/подкаста с автообновлением, `.contextMenu`, кнопкой «Удалить плейлист» и кнопками «Убрать».
+- `ZvukTV/Views/CollectionView.swift` — экран плейлиста/альбома/книги/подкаста с автообновлением, кнопкой «＋ В плейлист» для книг, `.contextMenu`, кнопкой «Удалить плейлист» и кнопками «Убрать».
 - `ZvukTV/Views/NowPlayingView.swift` — полноэкранный плеер с вкладками «О ТРЕКЕ · СЛОВА · ОЧЕРЕДЬ», меню «…», «＋ В плейлист» и `.contextMenu`.
-- `ZvukTV/Views/SettingsView.swift` — качество звука, «Играть в фоне», проверка сервера, версия `2.1`.
+- `ZvukTV/Views/SettingsView.swift` — качество звука, «Играть в фоне», проверка сервера, версия `2.2`.
 
 ## Используемые эндпоинты сервера
 
@@ -67,6 +84,7 @@
 | GET | `/api/radio` | Список радиостанций и проверка доступности сервера |
 | POST | `/api/playlist/create` | Создать плейлист (`{"name": "..."}`) |
 | POST | `/api/playlist/add` | Добавить трек/главу/выпуск (`playlistId`, `itemId`, `kind`) |
+| POST | `/api/playlist/add_book` | Добавить все главы книги по порядку (`playlistId`, `bookId`) → `{"id","added"}` |
 | POST | `/api/playlist/remove` | Убрать трек/главу/выпуск (`playlistId`, `itemId`, `kind`) |
 | POST | `/api/playlist/delete` | Удалить плейлист (`playlistId`) |
 | GET | `/stream?id=<id>&q=flac\|high` | Аудиопоток |
@@ -76,13 +94,14 @@
 
 Xcode на этом MacBook не установлен, поэтому `xcodebuild`, сборка и симулятор **не запускались**. Выполнены статические проверки:
 - валидация `ZvukTV/Info.plist` через `plutil -lint`;
-- аудит отсутствия `TODO`/`FIXME`/`fatalError` и iOS-only модификаторов;
+- аудит отсутствия `TODO`/`FIXME`/`fatalError` и iOS-only модификаторов во всех `.swift`-файлах;
 - строгая проверка парности скобок, строк, строковой интерполяции и комментариев во всех `.swift`-файлах;
-- проверка `git status -s` / `git diff --stat` (не затронуты `Info.plist`, `Config.swift`, `APIClient.swift`, `AudioPlayer.swift`, `ZvukTVApp.swift`, `RadioView.swift`, `SettingsView.swift`, `project.yml`, `.github/`, `Assets.xcassets/`, `образцы-api/`, `ресурсы/`, `референсы/`, `ТЗ*.md`, `промпт*.md`).
+- проверка `git status -s` / `git diff --stat` (не затронуты `Info.plist`, `AudioPlayer.swift`, `NowPlayingView.swift`, `ZvukTVApp.swift`, `MyPlaylistsView.swift`, `RadioView.swift`, `SettingsView.swift`, `project.yml`, `.github/`, `Assets.xcassets/`, `образцы-api/`, `ресурсы/`, `референсы/`, `ТЗ*.md`, `промпт*.md`).
 
 ## Что не проверено на устройстве (проверить в GitHub Actions и на Apple TV)
 
 - Компиляция в GitHub Actions (`xcodebuild -sdk appletvos ... CODE_SIGNING_ALLOWED=NO`).
+- Добавление книги целиком через кнопку «＋ В плейлист» в `CollectionView` и через `.contextMenu` на карточках книг в `BooksView`, на Главной и в поиске (включая сценарий «Создать новый плейлист…» → сразу добавить книгу).
 - Работа `.contextMenu` долгим нажатием центральной кнопки Siri Remote на карточках, строках `CollectionView`, обложке и очереди в `NowPlayingView`.
 - Работа кнопки меню «…» (`Menu`) в `NowPlayingView` рядом с бейджем качества.
 - Автообновление смешанного плейлиста после добавления/удаления треков и глав аудиокниг.

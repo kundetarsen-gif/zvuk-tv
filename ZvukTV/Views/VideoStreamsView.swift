@@ -20,7 +20,7 @@ struct VideoStreamsView: View {
     @State private var isLoadingHome: Bool = false
     @State private var hasLoadedHome: Bool = false
     @State private var homeErrorMessage: String?
-    @State private var itemForPlaylistSheet: Item?
+    @State private var playlistSheetTarget: PlaylistAddTarget?
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -44,16 +44,16 @@ struct VideoStreamsView: View {
         .fullScreenCover(item: $selectedVideoIndex) { selection in
             VideoStreamPlayerView(cards: cards, initialIndex: selection.index)
         }
-        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+        .fullScreenCover(item: $playlistSheetTarget) { target in
             AddToPlaylistSheet(
-                item: selectedItem,
-                onAdded: { playlistName in
-                    itemForPlaylistSheet = nil
+                target: target,
+                onAdded: { result in
+                    playlistSheetTarget = nil
                     onPlaylistsChanged()
-                    showToast("Добавлено в «\(playlistName)»")
+                    showToast(result.toastText)
                 },
                 onCancel: {
-                    itemForPlaylistSheet = nil
+                    playlistSheetTarget = nil
                 }
             )
         }
@@ -266,7 +266,10 @@ struct VideoStreamsView: View {
                                 .playlistItemContextMenu(
                                     item: item,
                                     onAddToPlaylist: {
-                                        itemForPlaylistSheet = item
+                                        playlistSheetTarget = .item(item)
+                                    },
+                                    onAddBookToPlaylist: {
+                                        playlistSheetTarget = .book(item)
                                     }
                                 )
                             }

@@ -275,6 +275,9 @@ struct RootView: View {
         case .books:
             BooksView(
                 bottomPadding: contentBottomPadding,
+                onPlaylistsChanged: {
+                    playlistsRevision = UUID()
+                },
                 onSelectCollection: {
                     navigationPath.append(CollectionDestination(item: $0, editable: false))
                 }

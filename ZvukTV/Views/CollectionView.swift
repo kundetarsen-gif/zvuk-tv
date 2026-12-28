@@ -18,7 +18,7 @@ struct CollectionView: View {
     @State private var removingRowKey: String?
     @State private var showDeleteConfirmation: Bool = false
     @State private var isDeletingPlaylist: Bool = false
-    @State private var itemForPlaylistSheet: Item?
+    @State private var playlistSheetTarget: PlaylistAddTarget?
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -28,6 +28,7 @@ struct CollectionView: View {
     }
 
     @FocusState private var focusedRowControl: EditableRowFocus?
+    @FocusState private var isAddBookFocused: Bool
 
     private var isEditablePlaylist: Bool {
         editable && collection.kind == .playlist
@@ -132,7 +133,25 @@ struct CollectionView: View {
                             let isCurrent = player.currentItem?.id == item.id && player.currentItem?.kind == item.kind
                             let rowKey = "\(offset)-\(item.id)"
 
-                            if isEditablePlaylist {
+                            if collection.kind == .book {
+                        Button {
+                            playlistSheetTarget = .book(collection)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 20, weight: .bold))
+                                Text("В плейлист")
+                                    .font(.system(size: 22, weight: .semibold))
+                            }
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 16)
+                        }
+                        .buttonStyle(TVPillButtonStyle())
+                        .focused($isAddBookFocused)
+                        .accessibilityLabel("Добавить книгу целиком в плейлист…")
+                    }
+
+                    if isEditablePlaylist {
                                 let isRowFocused = (focusedRowControl == .play(rowKey) || focusedRowControl == .remove(rowKey))
                                 HStack(spacing: 16) {
                                     TrackRowView(
@@ -151,7 +170,7 @@ struct CollectionView: View {
                                         item: item,
                                         canRemove: true,
                                         onAddToPlaylist: {
-                                            itemForPlaylistSheet = item
+                                            playlistSheetTarget = .item(item)
                                         },
                                         onRemove: {
                                             removeTrack(item: item, at: offset, rowKey: rowKey)
@@ -195,7 +214,7 @@ struct CollectionView: View {
                                 .playlistItemContextMenu(
                                     item: item,
                                     onAddToPlaylist: {
-                                        itemForPlaylistSheet = item
+                                        playlistSheetTarget = .item(item)
                                     }
                                 )
                             }
@@ -228,19 +247,19 @@ struct CollectionView: View {
         .onDisappear {
             toastTask?.cancel()
         }
-        .fullScreenCover(item: $itemForPlaylistSheet) { selectedItem in
+        .fullScreenCover(item: $playlistSheetTarget) { target in
             AddToPlaylistSheet(
-                item: selectedItem,
-                onAdded: { playlistName in
-                    itemForPlaylistSheet = nil
-                    showToast("Добавлено в «\(playlistName)»")
+                target: target,
+                onAdded: { result in
+                    playlistSheetTarget = nil
+                    showToast(result.toastText)
                     onPlaylistsChanged()
                     if collection.kind == .playlist {
                         Task { await loadCollection(showLoader: false) }
                     }
                 },
                 onCancel: {
-                    itemForPlaylistSheet = nil
+                    playlistSheetTarget = nil
                 }
             )
         }
@@ -289,6 +308,24 @@ struct CollectionView: View {
                         .buttonStyle(TVPillButtonStyle(isPrimary: true))
                     }
 
+                    if collection.kind == .book {
+                        Button {
+                            playlistSheetTarget = .book(collection)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 20, weight: .bold))
+                                Text("В плейлист")
+                                    .font(.system(size: 22, weight: .semibold))
+                            }
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 16)
+                        }
+                        .buttonStyle(TVPillButtonStyle())
+                        .focused($isAddBookFocused)
+                        .accessibilityLabel("Добавить книгу целиком в плейлист…")
+                    }
+
                     if isEditablePlaylist {
                         Button {
                             showDeleteConfirmation = true
@@ -312,6 +349,13 @@ struct CollectionView: View {
                     }
                 }
                 .padding(.top, 10)
+
+                if collection.kind == .book {
+                    Text(isAddBookFocused ? "Добавить книгу целиком в плейлист…" : " ")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(AppTheme.accent)
+                        .frame(height: 24, alignment: .leading)
+                }
             }
 
             Spacer(minLength: 0)
